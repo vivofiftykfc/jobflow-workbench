@@ -122,6 +122,40 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse(save('ollama','')['hasToken'])
 
 
+    def test_resume_round(self):
+        import intent
+        import json
+        path=self.db.execute('PRAGMA database_list').fetchone()[2]
+        def call(op,**data):
+            result=w.change(self.db,dict(action='portfolio',op='intent'+op,**data))
+            thread=intent._workers.get(path)
+            if thread:
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+            return result
+        self.db.execute("INSERT INTO evidence(id,kind,name,notes,confirmed) VALUES(1,'原始简历','样例',?,1)",
+                        ('示例同学\n\n整理公开资料并撰写说明。',))
+        self.db.commit()
+        def sample(db,payload,fields):
+            self.assertEqual(payload['用户约束'],'请精简')
+            return 'sample',dict(edits='{"1":"整理公开资料。"}',greeting='您好，想了解 Demo。')
+        with patch.object(intent,'ask',side_effect=sample),patch.object(intent,'pdf_document',return_value=(b'%PDF-example',[])):
+            for job in ['a','b']:
+                call('Add',job=job,item=self.row)
+                call('Batch',base=1,prompt='请精简')
+            group=call('List')['group']
+            self.assertEqual(list(group),['b'])
+            self.assertIn('problem',call('Redo',expected={},base=1))
+            with patch.object(intent,'ask',side_effect=ValueError('模型未完成')):
+                call('Redo',expected=group,base=1)
+            self.assertEqual(call('List')['group'],group)
+            call('Redo',expected=group,base=1)
+            self.assertNotEqual(call('List')['group'],group)
+            saved=list(self.db.execute('SELECT job,id,feedback FROM intent_versions ORDER BY id'))
+            self.assertEqual([r[0] for r in saved],['a','b'])
+            self.assertNotIn(saved[-1][1],group['b'])
+            self.assertEqual(json.loads(saved[-1][2])['source'][1],'整理公开资料并撰写说明。')
+
     def test_intent_batch_and_revision(self):
         import intent
         def call(op, **data):
@@ -141,7 +175,7 @@ class WorkbenchTests(unittest.TestCase):
         call('Add',job='b',item=self.row)
         call('Add',job='b',item=self.row)
         with patch.object(intent,'ask',side_effect=[
-            ('local',dict(index='2',summary='使用 Python 实现接口测试。',greeting='您好，我想应聘 Demo。')),
+            ('local',dict(edits='{"2":"示例项目\\n使用 Python 完成接口测试。"}',greeting='您好，我想应聘 Demo。')),
             ('local',dict(revision='示例项目\n完成接口测试。',greeting='您好，想了解 Demo。'))
         ]),patch.object(intent,'pdf_document',return_value=(b'%PDF-example',[])):
             call('Batch')
@@ -149,14 +183,14 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual([failed['status'],ready['status']],['失败','待审核'])
             call('Batch')
             self.assertEqual(wait()[1]['version'],ready['version'])
-            call('Revise',job='b',version=ready['version'],part=3,note='请精简')
+            call('Revise',job='b',version=ready['version'],part=2,note='请精简')
             new=wait()[1]
             import json
             versions=list(self.db.execute('select blocks,greeting from intent_versions order by id'))
             self.assertEqual(len(versions),2)
             a,b=[json.loads(v[0]) for v in versions]
-            self.assertEqual(a[:3],b[:3])
-            self.assertNotEqual(a[3],b[3])
+            self.assertEqual(a[:2],b[:2])
+            self.assertNotEqual(a[2],b[2])
             self.assertTrue(all(v[1] for v in versions))
             call('Approve',job='b',version=new['version'])
             self.assertEqual(wait()[1]['status'],'已审核')
