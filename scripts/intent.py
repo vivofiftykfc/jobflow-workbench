@@ -15,6 +15,7 @@ import resume_layout
 import mastery
 
 CODEX_ONLY = False
+job_catalog = None
 LOCKED_TEMPLATE = None
 _lock = threading.Lock()
 _workers = {}
@@ -593,8 +594,15 @@ def action(db,d):
         docs=[dict(r) for r in db.execute('SELECT id,name,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC')]
         knowledge=mastery.profile(db,docs,portfolio.skills,portfolio.SKILLS)
         holds=mastery.held_tasks(db,knowledge,portfolio.skills)
+        sources=job_catalog() if job_catalog else {}
+        if not job_catalog and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone():
+            sources={j['id']:dict(j) for j in db.execute(
+                "SELECT j.* FROM jobs j JOIN intent_jobs i ON j.id=i.job WHERE i.active")}
         return dict(parallelism=parallelism(),templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
-                    group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(readiness=mastery.assess(json.loads(r['snapshot']),knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
-                               **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})
-                          for r in db.execute('SELECT * FROM intent_jobs WHERE active ORDER BY rowid')])
+                    group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(
+                               terms=review_terms(snapshot,sources.get(r['job'],{})),
+                               readiness=mastery.assess(snapshot,knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
+                               **{k:snapshot[k] for k in ('title','company','jd')})
+                          for r in db.execute('SELECT * FROM intent_jobs WHERE active ORDER BY rowid')
+                          for snapshot in [json.loads(r['snapshot'])]])

@@ -583,6 +583,11 @@ const intentUI=(()=>{
  #intentPage .itRow:hover{background:#f6faf8}
  #intentPage .itRow .itPrimary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
  #intentPage .itRow .itPrimary b{font-size:16px}
+ #intentPage .itFacts{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+ #intentPage .itFacts span{padding:2px 8px;font-size:13px;line-height:1.65;border:1px solid #d5e0dd;border-radius:5px;background:#f8faf9;color:#3e5650}
+ #intentPage .itFacts .pay{color:#08634f;background:#eff9f4;border-color:#acd6c2}
+ #intentPage .itFacts .days{color:#285574;background:#f3f8fc;border-color:#c2d9e7}
+ #intentPage .itFacts .pending{color:#63726f;border-style:dashed;background:transparent}
  .itActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
  #intentPage .itBar input,#intentPage .itBar select{width:auto;max-width:230px;margin:0;border:1px solid #c4d6cf;border-radius:5px;padding:8px}
  #intentPage .itActions button{padding:7px 12px}
@@ -652,6 +657,14 @@ const intentUI=(()=>{
   const res=await localAPI({action:'portfolio',op:'intent'+op,...payload})
   if(res.problem)throw Error(res.problem)
   return res
+ }
+ function listingTags(t){
+  if(!t)return ''
+  const chip=(value,tone='')=>'<span class="'+tone+'">'+esc(value)+'</span>'
+  return '<div class="itFacts">'+
+   (t.pay&&t.pay!=='待核实'?chip(t.pay==='面议'?'薪资面议':t.pay,'pay'):chip('薪资待核','pending'))+
+   (t.days&&t.days!=='待核实'?chip(t.days,'days'):chip('出勤待核','pending'))+
+   '</div>'
  }
  function updateButtons(){
   document.querySelectorAll('[data-intent-count]').forEach(el=>el.textContent=rows.length?' · '+rows.length:'')
@@ -839,7 +852,7 @@ const intentUI=(()=>{
    '<small>关闭原版模式时，个人资料底稿决定内容，HTML 模板提供样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
-   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span></div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
+   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
     (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
