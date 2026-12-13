@@ -172,6 +172,35 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse(save('ollama','')['hasToken'])
 
 
+    def test_parallel_generation(self):
+        import intent, threading
+        db=self.db
+        path=db.execute('PRAGMA database_list').fetchone()[2]
+        db.execute("INSERT INTO evidence(id,kind,name,notes,confirmed) VALUES(1,'原始简历','样例',?,1)",('示例同学\n\n开发测试系统。',))
+        db.commit()
+        with patch.object(intent,'CODEX_ONLY',True):
+            self.assertEqual(intent.parallelism(),12)
+        calls=[]
+        barrier=threading.Barrier(12,timeout=4)
+        def fake(conn,job,request):
+            key=job['id']
+            calls.append(key)
+            barrier.wait()
+            return [key],key,key.encode(),[],'sample'
+        with patch.object(intent,'generate',side_effect=fake), patch.object(intent,'parallelism',return_value=12):
+            for key in 'abcdefghijklmnopqrstuvwx':
+                intent.action(db,dict(op='intentAdd',job=key,item=dict(title='测试',company='示例',jd='测试')))
+            result=intent.action(db,dict(op='intentBatch',base=1))
+            self.assertEqual(result['parallelism'],12)
+            thread=intent._workers.get(path)
+            if thread:thread.join(12)
+            self.assertCountEqual(calls,list('abcdefghijklmnopqrstuvwx'))
+            rows=list(db.execute('SELECT job,greeting,pdf FROM intent_versions'))
+            self.assertEqual(len(rows),24)
+            for key,greeting,pdf in rows:
+                self.assertEqual((key,key.encode()),(greeting,pdf))
+
+
     def test_stop_and_clear_round(self):
         import threading
         import intent

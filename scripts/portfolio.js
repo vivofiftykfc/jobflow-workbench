@@ -802,7 +802,7 @@ const intentUI=(()=>{
   const count=Object.keys(config.group).length
   const total=Object.values(config.group).flat().length
   const base=config.bases.some(b=>b.id===chosen)?chosen:config.base
-  $('itHead').innerHTML='<div class="grow"><h2>投递清单 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待生成 '+n+' 份　生成中 '+(waiting-queue)+' 份　排队 '+queue+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><input id="itQuery" placeholder="搜索公司或岗位" aria-label="搜索期望投递" value="'+esc(query)+'"><select id="itPhase" aria-label="审核进度"><option value="">全部进度</option>'+['待生成','等待生成','生成中','待审核','已审核','失败'].map(t=>'<option>'+t+'</option>').join('')+'</select><button class="main" id="itBatch" '+(!n||waiting?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
+  $('itHead').innerHTML='<div class="grow"><h2>投递清单 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待生成 '+n+' 份　生成中 '+(waiting-queue)+' 份'+(config.parallelism?'（最多并行 '+config.parallelism+' 份）':'')+'　排队 '+queue+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><input id="itQuery" placeholder="搜索公司或岗位" aria-label="搜索期望投递" value="'+esc(query)+'"><select id="itPhase" aria-label="审核进度"><option value="">全部进度</option>'+['待生成','等待生成','生成中','待审核','已审核','失败'].map(t=>'<option>'+t+'</option>').join('')+'</select><button class="main" id="itBatch" '+(!n||waiting?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
   $('itQuery').oninput=e=>{query=e.target.value;filterList()}
   if(typing)$('itQuery').focus()
   $('itPhase').value=phase

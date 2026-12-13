@@ -221,47 +221,70 @@ def generate(db,x,request):
     return blocks,greeting,pdf,regions,model
 
 
+def parallelism():
+    # Local inference may have only one GPU. The signed-in CLI runs isolated tasks.
+    return 12 if CODEX_ONLY else 2
+
+
 def worker(path):
+    # The coordinator stays registered until all lanes have drained.
+    from concurrent.futures import ThreadPoolExecutor
+    owner=threading.current_thread()
+    with ThreadPoolExecutor(max_workers=parallelism()) as pool:
+        while True:
+            lanes=[pool.submit(drain,path,owner) for _ in range(parallelism())]
+            for lane in lanes:lane.result()
+            with _lock,closing(sqlite3.connect(path,timeout=15)) as db:
+                if _workers.get(path) is not owner:return
+                if not db.execute("SELECT 1 FROM intent_jobs WHERE active AND status='等待生成' LIMIT 1").fetchone():
+                    _workers.pop(path,None)
+                    return
+
+
+def drain(path,owner):
     with closing(sqlite3.connect(path,timeout=15)) as db:
         db.row_factory=sqlite3.Row
         while True:
             with _lock,db:
-                if _workers.get(path) is not threading.current_thread():
-                    return
+                if _workers.get(path) is not owner:return
+                db.execute('BEGIN IMMEDIATE')
                 row=db.execute("SELECT * FROM intent_jobs WHERE active AND status='等待生成' ORDER BY rowid LIMIT 1").fetchone()
-                if not row:
-                    _workers.pop(path,None)
-                    return
-                key=row['job']
-                db.execute("UPDATE intent_jobs SET status='生成中' WHERE job=?",(key,))
-            try:
-                request=json.loads(row['request'])
-                blocks,greeting,pdf,regions,model=generate(db,json.loads(row['snapshot']),request)
-                stamp=datetime.datetime.now().isoformat(timespec='seconds')
-                with _lock,db:
-                    if not db.execute("SELECT 1 FROM intent_jobs WHERE job=? AND status='生成中' AND request=?",
-                                      (key,row['request'])).fetchone():
-                        continue
-                    db.execute("UPDATE intent_sequence SET last=max(last,(SELECT coalesce(max(id),0) FROM intent_versions))+1 WHERE id=1")
-                    version=db.execute("""INSERT INTO intent_versions(id,job,stamp,snapshot,blocks,greeting,pdf,regions,feedback,model)
-                        VALUES((SELECT last FROM intent_sequence WHERE id=1),?,?,?,?,?,?,?,?,?)""",(key,stamp,row['snapshot'],dumps(blocks),greeting,pdf,dumps(regions),dumps(request),model)).lastrowid
-                    if request.get('replace'):
-                        # Insert first so SQLite cannot reuse the outgoing version ID.
-                        db.executemany('DELETE FROM intent_versions WHERE job=? AND id=?',
-                                       [(key,v) for v in request['replace']])
-                    if 'version' not in request:
-                        db.execute("INSERT OR REPLACE INTO intent_options VALUES(1,?,?)",
-                                   (request['prompt'],request['batch']))
-                    db.execute("UPDATE intent_jobs SET status='待审核',current=?,request='{}',error='' WHERE job=?",(version,key))
-            except Exception as e:
-                hint='请检查模型设置或稍后重试。'+('原版本保留。' if row['current'] else '')
-                if type(e) is ValueError and str(e).startswith(('ChatGPT','模型','缺少','请','该段','底稿','简历')):
-                    hint=str(e)
-                if isinstance(e,ImportError):
-                    hint='请安装 PyMuPDF 和 Playwright 后重试。'
-                with _lock,db:
-                    db.execute("UPDATE intent_jobs SET status='失败',request='{}',error=? WHERE job=? AND status='生成中' AND request=?",
-                               (hint,key,row['request']))
+                if not row:return
+                db.execute("UPDATE intent_jobs SET status='生成中' WHERE job=?",(row['job'],))
+            run_one(db,row)
+
+
+def run_one(db,row):
+    key=row['job']
+    try:
+        request=json.loads(row['request'])
+        blocks,greeting,pdf,regions,model=generate(db,json.loads(row['snapshot']),request)
+        stamp=datetime.datetime.now().isoformat(timespec='seconds')
+        with _lock,db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute("SELECT 1 FROM intent_jobs WHERE job=? AND status='生成中' AND request=?",
+                              (key,row['request'])).fetchone():
+                return
+            db.execute("UPDATE intent_sequence SET last=max(last,(SELECT coalesce(max(id),0) FROM intent_versions))+1 WHERE id=1")
+            version=db.execute("""INSERT INTO intent_versions(id,job,stamp,snapshot,blocks,greeting,pdf,regions,feedback,model)
+                VALUES((SELECT last FROM intent_sequence WHERE id=1),?,?,?,?,?,?,?,?,?)""",(key,stamp,row['snapshot'],dumps(blocks),greeting,pdf,dumps(regions),dumps(request),model)).lastrowid
+            if request.get('replace'):
+                # Insert first so SQLite cannot reuse the outgoing version ID.
+                db.executemany('DELETE FROM intent_versions WHERE job=? AND id=?',
+                               [(key,v) for v in request['replace']])
+            if 'version' not in request:
+                db.execute("INSERT OR REPLACE INTO intent_options VALUES(1,?,?)",
+                           (request['prompt'],request['batch']))
+            db.execute("UPDATE intent_jobs SET status='待审核',current=?,request='{}',error='' WHERE job=?",(version,key))
+    except Exception as e:
+        hint='请检查模型设置或稍后重试。'+('原版本保留。' if row['current'] else '')
+        if type(e) is ValueError and str(e).startswith(('ChatGPT','模型','缺少','请','该段','底稿','简历')):
+            hint=str(e)
+        if isinstance(e,ImportError):
+            hint='请安装 PyMuPDF 和 Playwright 后重试。'
+        with _lock,db:
+            db.execute("UPDATE intent_jobs SET status='失败',request='{}',error=? WHERE job=? AND status='生成中' AND request=?",
+                       (hint,key,row['request']))
 
 
 def editable(db,info,blocks):
@@ -482,7 +505,7 @@ def action(db,d):
         docs=[dict(r) for r in db.execute('SELECT id,name,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC')]
         knowledge=mastery.profile(db,docs,portfolio.skills,portfolio.SKILLS)
         holds=mastery.held_tasks(db,knowledge,portfolio.skills)
-        return dict(templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
+        return dict(parallelism=parallelism(),templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
                     group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(readiness=mastery.assess(json.loads(r['snapshot']),knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
                                **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})
