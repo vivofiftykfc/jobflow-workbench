@@ -19,8 +19,38 @@ dialog::backdrop{background:#10251c55}label{display:block;flex:1}label input,lab
 #progress button{flex:1;text-align:left;white-space:nowrap;padding:11px 0;border:0;border-radius:0;border-bottom:2px solid transparent;color:#506761}
 #progress button[aria-pressed=true]{color:#11654e;border-color:#11654e}
 #progress b{font-size:19px;margin-left:8px}
+@media screen{
+ #menu{display:flex;gap:10px;overflow:auto;background:#f3f6f4;padding:8px;border-bottom:1px solid #dbe4df}
+ .menuGroup{display:flex;flex:none;gap:2px}
+ .menuGroup+.menuGroup{border-left:1px solid #dbe4df;padding-left:10px}
+ .menuGroup h2{display:none}
+ .menuGroup button{white-space:nowrap;border:0;background:transparent;text-align:left}
+ .menuGroup button:hover{background:#dcebe4;color:#075846}
+ #intentEntry{display:contents}
+}
+@media screen and (min-width:1100px){
+ body{max-width:1680px;padding-left:200px}
+ #menu{position:fixed;top:0;bottom:0;margin-left:-200px;width:200px;padding:20px 12px;border-right:1px solid #dbe4df;gap:14px}
+ #menu,.menuGroup{flex-direction:column}
+ .menuGroup+.menuGroup{border:0;border-top:1px solid #dbe4df;padding:13px 0 0}
+ .menuGroup h2{display:block;font-size:12px;font-weight:600;color:#566e65;letter-spacing:.06em;margin:0 0 4px;padding:0 12px}
+}
 </style>
-<header><h1>Jobflow 求职工作台</h1><button onclick="portfolioUI.open()">个人资料</button><button onclick="homeMap()">我的位置</button><button onclick="syncPanel()">实习僧同步</button><button onclick="feeds()">招聘来源</button><button onclick="searchSxs()">实习僧找岗</button><button onclick="publicSearch()">公开检索</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位 / 网址</button></header>
+<div id="menu" role="navigation" aria-label="工作台导航">
+ <section class="menuGroup" aria-label="岗位发现"><h2>岗位发现</h2>
+  <button onclick="feeds()">招聘来源</button><button onclick="searchSxs()">实习僧找岗</button><button onclick="publicSearch()">公开检索</button>
+ </section>
+ <section class="menuGroup" aria-label="投递管理"><h2>投递管理</h2>
+  <span id="intentEntry"></span><button onclick="syncPanel()">实习僧同步</button>
+ </section>
+ <section class="menuGroup" aria-label="个人档案"><h2>个人档案</h2>
+  <button onclick="portfolioUI.open()">个人资料</button><button onclick="portfolioUI.open(4)">基础能力</button><button onclick="portfolioUI.open(1)">能力评估</button>
+ </section>
+ <section class="menuGroup" aria-label="偏好与系统"><h2>偏好与系统</h2>
+  <button onclick="homeMap()">我的位置</button><button onclick="preferenceUI.open()">排除偏好</button><button onclick="preferenceUI.models()">模型设置</button>
+ </section>
+</div>
+<header><h1>Jobflow 求职工作台</h1><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位 / 网址</button></header>
 <div id="progress" role="group" aria-label="投递跟进"></div><div id="jobFacets" class="row" style="padding:10px 3%;flex-wrap:wrap"></div><nav><input id="query" placeholder="公司、职位、城市或关键词" aria-label="搜索"><input type="number" min="0" id="pay" placeholder="最低日薪" aria-label="最低日薪"><input type="number" min="1" max="7" id="days" placeholder="每周最多天" aria-label="最多出勤"><select id="stage" aria-label="阶段"></select><button id="due" onclick="only=!only;draw()">待跟进</button><button id="hiddenTab" onclick="hiddenOnly=!hiddenOnly;draw()">已排除</button><button id="delaySort" onclick="$('fitSort').classList.remove('active');this.classList.toggle('active');draw()">暂缓概率优先</button><button id="fitSort" onclick="$('delaySort').classList.remove('active');this.classList.toggle('active');draw()">匹配优先</button><span id="count"></span></nav>
 <div id="notice" role="status"></div><main><aside id="list"></aside><article id="detail"></article></main><dialog id="dlg"></dialog><pre id="print"></pre>
 <script>
@@ -69,7 +99,7 @@ async function submit(data){
 }
 function draw(){
  if(!$('facet0'))$('jobFacets').innerHTML=jobRank.buttons()+'<button id="recommendSort" onclick="document.getElementById(&quot;fitSort&quot;).classList.remove(&quot;active&quot;);document.getElementById(&quot;delaySort&quot;).classList.remove(&quot;active&quot;);draw()">推荐顺序</button>'
- if(!$('intentEntry'))$('jobFacets').insertAdjacentHTML('beforeend','<button onclick="preferenceUI.open()">排除偏好</button><button onclick="preferenceUI.models()">模型设置</button><span id="intentEntry">'+intentUI.entry()+'</span>')
+ if(!$('intentEntry').childElementCount)$('intentEntry').innerHTML=intentUI.entry()
  intentUI.updateButtons()
  $('recommendSort').classList.toggle('active',!$('fitSort').classList.contains('active')&&!$('delaySort').classList.contains('active'))
  $('progress').innerHTML='<button value="submitted" aria-pressed="'+($('stage').value==='submitted')+'">已投管理<b>'+D.jobs.filter(x=>!x.hidden&&submitted(x.stage)).length+'</b></button>'+Object.entries(progressLabels).map(([key,label])=>{
