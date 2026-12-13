@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 262" width="1200" height="262" role="img" aria-labelledby="title">
+<title id="title">Jobflow Workbench — 求职工作台</title>
+<rect width="1200" height="262" rx="16" fill="#103f36"/>
+<g transform="translate(68 66)" font-family="Arial,Helvetica,sans-serif">
+<text y="60" fill="#f7fbf1" font-weight="700" font-size="78" letter-spacing="-3">Jobflow</text>
+<text x="304" y="60" fill="#b4e8c9" font-size="67" letter-spacing="-3">Workbench</text>
+<text y="123" font-size="25" fill="#e0eee3" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif">岗位筛选　 /　 材料版本　 /　 投递跟进</text>
+</g>
+<g transform="translate(849 27)">
+<path fill="#64b792" d="M0 61q0-10 10-10h78l20 18h136q11 0 11 11v118H0z"/>
+<g transform="rotate(-12 113 89)"><rect x="28" y="16" width="146" height="159" rx="7" fill="#c4e9d5"/><path d="M47 38h64M47 53h83" stroke="#54987d" stroke-width="5"/></g>
+<g transform="rotate(8 176 86)"><rect x="100" y="8" width="140" height="163" rx="7" fill="#fffdf1"/>
+<path d="M120 33h64M120 50h99M120 67h75" stroke="#639b82" stroke-width="6"/></g>
+<path d="M0 186V88h81l19 17h151q8 0 7 9l-12 75q-2 12-15 12H14q-14 0-14-15" fill="#89dbab"/>
+<path d="M23 127h58" stroke="#194d41" stroke-width="7"/>
+<circle cx="232" cy="142" r="42" fill="#ffcf72" stroke="#103f36" stroke-width="6"/>
+<path d="m214 142 12 12 24-27" fill="none" stroke="#103f36" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+</g></svg>
