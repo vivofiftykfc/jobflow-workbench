@@ -185,6 +185,9 @@ def store_brief(db,body,fingerprint):
 
 def action(db,data):
     op=data['op']
+    if op.startswith('intent'):
+        import intent
+        return intent.action(db,data)
     key=int(data.get('key') or 0)
     now=dt.datetime.now().isoformat(timespec='seconds')
     if op=='generateBrief':

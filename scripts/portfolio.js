@@ -424,3 +424,154 @@ const portfolioUI=(()=>{
  }
  return {meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()
+const intentUI=(()=>{
+ const esc=safeText,box=document.createElement('dialog')
+ box.id='intentPage'
+ document.body.append(box)
+ const style=document.createElement('style')
+ style.textContent=`
+ #intentPage{width:min(1480px,96vw);max-width:96vw;max-height:94vh;height:94vh;box-sizing:border-box;padding:0;border:1px solid #cad8d2;border-radius:9px;color:#19362e;background:#fff}
+ #intentPage[open]{display:flex;flex-direction:column}#intentPage::backdrop{background:#102c2859}
+ #intentPage button{white-space:nowrap}#intentPage h2,#intentPage h3,#intentPage p{margin:0}
+ #intentPage .itBar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:15px 20px;border-bottom:1px solid #dce5e0}
+ #intentPage small{color:#566e65;font-size:13px;line-height:1.6}
+ #intentPage .grow{flex:1;min-width:150px}
+ #intentPage .itRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 20px;border-bottom:1px solid #e0e9e5}
+ #intentPage .itRow b{display:block;margin-bottom:5px}
+ #itBody{overflow:auto;flex:1;min-height:0}
+ #intentPage .itGrid{display:grid;grid-template-columns:minmax(300px,38%) 1fr;height:100%}
+ #intentPage .itLeft,#intentPage .itRight{overflow:auto;min-width:0;padding:20px}
+ #intentPage .itRight{background:#edf2ef;border-left:1px solid #dce5df}
+ #intentPage pre{font-family:inherit;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;max-height:none;margin:10px 0}
+ #intentPage .itSheet{position:relative;max-width:845px;margin:0 auto 15px;box-shadow:0 2px 7px #15392d20}
+ #intentPage .itSheet img{width:100%;display:block}
+ #intentPage .itSheet button{position:absolute;left:5%;width:90%;min-height:0;padding:0;background:transparent;border:1px solid transparent;border-radius:2px}
+ #intentPage .itSheet button:hover,#intentPage .itSheet button.picked{border-color:#087960;background:#00856512}
+ #intentPage textarea,#intentPage select{box-sizing:border-box;width:100%;margin:6px 0 10px;font:inherit;font-size:14px;padding:8px;border:1px solid #bacfc6;border-radius:4px}
+ #intentPage .itBar select{width:auto;max-width:200px;margin:0}
+ #intentPage .itEdit{background:#f4f8f6;padding:14px;margin:15px 0;border-left:3px solid #17735b}
+ #intentPage .itEdit pre{max-height:135px;overflow:auto}
+ #itNotice{padding:8px 20px;color:#855008;background:#fff8e9;font-size:14px}
+ #itNotice:empty{display:none}
+ #intentPage .itTag{color:#09634e;background:#eaf6f0;border-radius:4px;padding:4px 9px;font-size:13px}
+ @media(max-width:800px){#intentPage .itGrid{display:flex;flex-direction:column;height:auto}#intentPage .itLeft,#intentPage .itRight{overflow:visible;padding:12px}#intentPage .itRight{order:-1}}
+ `
+ document.head.append(style)
+ let rows=[],timer,active='',version=0,seq=0,pendingEdit=false
+ const current=()=>Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):D.jobs[selected]&&{...D.jobs[selected],id:selected}
+ const has=id=>rows.some(r=>r.job===String(id))
+ const busy=r=>['等待生成','生成中'].includes(r.status)
+ const request=async(op,payload={})=>{
+  const res=await localAPI({action:'portfolio',op:'intent'+op,...payload})
+  if(res.problem)throw Error(res.problem)
+  return res
+ }
+ function updateButtons(){
+  document.querySelectorAll('[data-intent-count]').forEach(el=>el.textContent=rows.length?' · '+rows.length:'')
+  const b=$('intentToggle')
+  if(b)b.textContent=has(selected)?'移出期望投递':'加入期望投递'
+ }
+ function button(){return '<button id="intentToggle" onclick="intentUI.toggle()">'+(has(selected)?'移出期望投递':'加入期望投递')+'</button>'}
+ function entry(){return '<button onclick="intentUI.open()">期望投递<span data-intent-count></span></button>'}
+ function warn(e){if(box.open)$('itNotice').textContent=e.message;else alert(e.message)}
+ async function sync(op='List',payload={}){
+  clearTimeout(timer)
+  const res=await request(op,payload)
+  rows=res.rows;updateButtons()
+  if(box.open&&!active)list()
+  if(box.open&&active&&$('itNotice')){
+   const r=rows.find(r=>r.job===active)
+   if(!r){active='';list()}
+   else if(busy(r)){pendingEdit=true;$('itNotice').textContent='正在局部修改，关闭页面后仍会继续。'}
+   else if(r.error)$('itNotice').textContent=r.error
+   else if(pendingEdit&&r.version!==version&&op==='List'){pendingEdit=false;await review(active,r.version)}
+  }
+  if(rows.some(busy))timer=setTimeout(()=>sync().catch(warn),2200)
+ }
+ async function toggle(){
+  const x=current()
+  if(!x)return
+  try{
+   if(has(x.id))await remove(x.id)
+   else await sync('Add',{job:x.id,item:{title:x.title,company:x.company,jd:x.jd,titleOnly:x.titleOnly}})
+  }catch(e){warn(e)}
+ }
+ async function remove(job){
+  if(confirm('从期望投递移出这条岗位？已生成的版本会在本机保留。'))await sync('Remove',{job})
+ }
+ function shell(){
+  box.innerHTML='<div class="itBar" id="itHead"></div><div id="itNotice" role="status"></div><div id="itBody"></div>'
+ }
+ const closeButton='<button onclick="document.getElementById(&quot;intentPage&quot;).close()">关闭</button>'
+ function open(){
+  active='';seq++;shell()
+  if(!box.open)box.showModal()
+  sync().catch(warn)
+ }
+ function list(){
+  const n=rows.filter(r=>!r.version&&!busy(r)).length
+  const waiting=rows.filter(busy).length
+  $('itHead').innerHTML='<div class="grow"><h2>期望投递 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待处理 '+waiting+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><button class="main" id="itBatch" '+(!n?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
+  $('itBatch').onclick=async e=>{
+   e.target.disabled=true
+   try{await sync('Batch')}catch(err){warn(err);list()}
+  }
+  $('itBody').innerHTML='<div class="itBar"><small>使用加入时的 JD、已确认的默认简历和项目证据，在本机逐份生成 PDF 和打招呼消息。跳过已有版本，不会发送或投递。</small></div>'+
+   (rows.map((r,i)=>'<div class="itRow"><div class="grow"><b>'+esc(r.company)+' · '+esc(r.title)+'</b><small>'+esc(r.error||'')+'</small></div><span class="itTag">'+esc(r.status)+'</span>'+
+    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>移出</button></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+  $('itBody').querySelectorAll('[data-review]').forEach(el=>el.onclick=()=>{const r=rows[el.dataset.review];review(r.job,r.version).catch(warn)})
+  $('itBody').querySelectorAll('[data-remove]').forEach(el=>el.onclick=()=>remove(rows[el.dataset.remove].job).catch(warn))
+ }
+ async function review(job,v){
+  const token=++seq
+  active=job;version=Number(v);pendingEdit=false
+  const r=await request('Read',{job,version})
+  if(token!==seq||!box.open)return
+  shell()
+  const x=r.snapshot,row=rows.find(t=>t.job===job)
+  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b></div><select id="itVersion" aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select><button id="itPDF">下载 PDF</button><button id="itApprove" class="main">审核通过</button>'+closeButton
+  $('itBack').onclick=open
+  $('itVersion').onchange=e=>review(job,e.target.value).catch(warn)
+  $('itPDF').onclick=async()=>{
+   try{
+    const data=await request('Read',{job,version,download:true})
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.pdf),c=>c.charCodeAt(0))],{type:'application/pdf'}))
+    a.download=x.company+'-'+x.title+'-V'+v+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+   }catch(e){warn(e)}
+  }
+  $('itApprove').onclick=async()=>{
+   try{await sync('Approve',{job,version});open()}catch(e){warn(e)}
+  }
+  $('itBody').innerHTML='<div class="itGrid"><div class="itLeft"><h3>原始 JD</h3><pre style="max-height:32vh;overflow:auto">'+esc(x.jd)+'</pre>'+
+   '<div class="itEdit"><h3>局部修改</h3><small>点选右侧 PDF 段落，或在下方选择。只重写这一段，另存新版本。</small><select id="itPart" aria-label="修改段落">'+r.blocks.map((b,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(b.slice(0,32))+'</option>').join('')+'</select><pre id="itOriginal"></pre>'+
+   '<textarea id="itNote" maxlength="1600" rows="3" placeholder="例如：精简到两行，保留测试方法和原始数字"></textarea><button class="main" id="itRevise">只修改这一段</button></div>'+
+   '<h3>打招呼消息</h3><textarea id="itGreeting" rows="4" readonly>'+esc(r.greeting)+'</textarea><button id="itCopy">复制消息</button>'+
+   (r.feedback.note?'<p>本版修改意见 · '+esc(r.feedback.note)+'</p>':'')+'</div>'+
+   '<div class="itRight"><div class="pbar" style="margin-bottom:12px"><b>简历 PDF · '+r.images.length+' 页</b><small>'+esc(r.model)+' · 请核实经历与数字</small></div>'+
+   r.images.map((img,page)=>'<div class="itSheet"><img alt="简历 PDF 第 '+(page+1)+' 页" src="data:image/png;base64,'+img+'">'+r.regions.filter(t=>t[1]===page).map(([i,_,a,b])=>'<button data-part="'+i+'" aria-label="选中第 '+(i+1)+' 段" style="top:'+a/8.42+'%;height:'+(b-a)/8.42+'%"></button>').join('')+'</div>').join('')+'</div></div>'
+  function selectPart(i){
+   $('itPart').value=i;$('itOriginal').textContent=r.blocks[i]
+   box.querySelectorAll('[data-part]').forEach(el=>el.classList.toggle('picked',el.dataset.part===String(i)))
+  }
+  $('itPart').onchange=e=>selectPart(e.target.value)
+  box.querySelectorAll('[data-part]').forEach(el=>el.onclick=()=>{selectPart(el.dataset.part);$('itNote').focus()})
+  selectPart(r.feedback.part??Math.min(1,r.blocks.length-1))
+  $('itCopy').onclick=async e=>{
+   try{await navigator.clipboard.writeText(r.greeting);e.target.textContent='已复制'}catch{$('itGreeting').select()}
+  }
+  $('itRevise').onclick=async e=>{
+   const note=$('itNote').value.trim()
+   if(!note)return $('itNote').focus()
+   try{
+    e.target.disabled=true
+    await sync('Revise',{job,version,part:Number($('itPart').value),note})
+   }catch(err){warn(err)}finally{e.target.disabled=false}
+  }
+  pendingEdit=busy(row)
+  $('itNotice').textContent=row.error||(pendingEdit?'正在局部修改，关闭页面后仍会继续。':'')
+ }
+ box.onclose=()=>{seq++;active='';pendingEdit=false;box.innerHTML=''}
+ sync().catch(()=>{})
+ return {open,toggle,button,entry,updateButtons}
+})()

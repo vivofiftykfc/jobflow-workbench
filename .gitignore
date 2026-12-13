@@ -25,3 +25,4 @@
 !/scripts/local_map.py
 !/scripts/build_map.mjs
 !/scripts/extract_map.py
+!/scripts/intent.py

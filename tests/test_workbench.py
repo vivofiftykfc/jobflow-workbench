@@ -21,6 +21,48 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_intent_batch_and_revision(self):
+        import intent
+        def call(op, **data):
+            return w.change(self.db,dict(action='portfolio',op='intent'+op,**data))
+        path=self.db.execute('PRAGMA database_list').fetchone()[2]
+        def wait():
+            thread=intent._workers.get(path)
+            if thread:
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+            return call('List')['rows']
+        self.db.execute("insert into evidence(id,kind,name,notes,confirmed) values(1,'原始简历','样例',?,1)",
+                        ('示例同学\n\n项目经历\n\n示例项目\n使用 Python 实现接口测试。',))
+        self.db.execute("""insert into fit_settings values(1,'{"base":1}')""")
+        self.db.commit()
+        call('Add',job='a',item=dict(self.row,jd=''))
+        call('Add',job='b',item=self.row)
+        call('Add',job='b',item=self.row)
+        with patch.object(intent,'ask',side_effect=[
+            ('local',dict(index='2',summary='使用 Python 实现接口测试。',greeting='您好，我想应聘 Demo。')),
+            ('local',dict(revision='示例项目\n完成接口测试。',greeting='您好，想了解 Demo。'))
+        ]),patch.object(intent,'pdf_document',return_value=(b'%PDF-example',[])):
+            call('Batch')
+            failed,ready=wait()
+            self.assertEqual([failed['status'],ready['status']],['失败','待审核'])
+            call('Batch')
+            self.assertEqual(wait()[1]['version'],ready['version'])
+            call('Revise',job='b',version=ready['version'],part=3,note='请精简')
+            new=wait()[1]
+            import json
+            versions=list(self.db.execute('select blocks,greeting from intent_versions order by id'))
+            self.assertEqual(len(versions),2)
+            a,b=[json.loads(v[0]) for v in versions]
+            self.assertEqual(a[:3],b[:3])
+            self.assertNotEqual(a[3],b[3])
+            self.assertTrue(all(v[1] for v in versions))
+            call('Approve',job='b',version=new['version'])
+            self.assertEqual(wait()[1]['status'],'已审核')
+            call('Remove',job='b')
+            self.assertEqual(len(wait()),1)
+
+
     def test_hidden_job_survives_refresh(self):
         key=w.upsert(self.db,self.row)
         w.change(self.db,dict(action="hide",id=key))
