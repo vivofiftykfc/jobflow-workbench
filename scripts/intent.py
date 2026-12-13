@@ -12,6 +12,7 @@ from contextlib import closing
 import portfolio
 import model_router
 import resume_layout
+import mastery
 
 CODEX_ONLY = False
 _lock = threading.Lock()
@@ -419,8 +420,11 @@ def action(db,d):
             cfg=dict(provider='codex',model='Codex · 仅此服务')
         bases=[dict(id=r[0],name=r[1]) for r in db.execute(
             "SELECT id,name FROM evidence WHERE confirmed=1 AND kind='原始简历' ORDER BY id DESC")]
+        docs=[dict(r) for r in db.execute('SELECT id,name,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC')]
+        knowledge=mastery.profile(db,docs,portfolio.skills,portfolio.SKILLS)
+        holds=mastery.held_tasks(db,knowledge,portfolio.skills)
         return dict(templates=resume_layout.templates(db),layout=portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
-                    group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(job=r['job'],status=r['status'],error=r['error'],version=r['current'],
+                    group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(readiness=mastery.assess(json.loads(r['snapshot']),knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
                                **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})
                           for r in db.execute('SELECT * FROM intent_jobs WHERE active ORDER BY rowid')])

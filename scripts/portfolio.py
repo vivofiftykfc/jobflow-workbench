@@ -1,4 +1,5 @@
 """Evidence vault. Optional loopback model, no external services or code execution."""
+import mastery
 import base64
 from collections import Counter, defaultdict
 import datetime as dt
@@ -50,6 +51,7 @@ ROLES = {
 }
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS study_levels(area TEXT PRIMARY KEY,level INTEGER,stamp TEXT);
     CREATE TABLE IF NOT EXISTS evidence(
       id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,name TEXT,url TEXT,filename TEXT,
       digest TEXT,raw BLOB,original TEXT,notes TEXT,confirmed INTEGER,stamp TEXT);
@@ -177,6 +179,16 @@ def store_brief(db,body,fingerprint):
 
 def action(db,data):
     op=data['op']
+    if op=='studyLevels':
+        valid=set(mastery.TASKS)|{mastery.ALIASES.get(k,k) for k in SKILLS}
+        for area,value in data['values'].items():
+            if area not in valid:raise ValueError()
+            if value is None:
+                db.execute('DELETE FROM study_levels WHERE area=?',(area,))
+            elif type(value) is int and 0<=value<len(mastery.LEVELS):
+                db.execute('INSERT OR REPLACE INTO study_levels VALUES(?,?,?)',(area,value,dt.date.today().isoformat()))
+            else:raise ValueError()
+        return dict(saved=True)
     if op=='jobSearchConfig':
         import job_search
         return job_search.settings(db,data)
@@ -421,6 +433,8 @@ def salary(rows):
 def report(db,rows):
     cfg=settings(db)
     docs=[dict(x) for x in db.execute("SELECT id,name,kind,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC")]
+    knowledge=mastery.profile(db,docs,skills,SKILLS)
+    holds=mastery.held_tasks(db,knowledge,skills)
     proof=defaultdict(list)
     counts=defaultdict(set)
     measured=set()
@@ -485,7 +499,7 @@ def report(db,rows):
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
         clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
-        fits[x['id']]=dict(brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        fits[x['id']]=dict(readiness=mastery.assess(x,knowledge,skills,holds),brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]
@@ -496,6 +510,6 @@ def report(db,rows):
                            examples=[dict(id=x['id'],label=x['company']+' · '+x['title']) for x in roles[role][:4]],
                            salary=salary(roles[role])))
     routes.sort(key=lambda x:(-len(x['hit']),-x['salary']['total'],-len(x['weak'])))
-    return dict(suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
+    return dict(knowledge=knowledge,levels=mastery.LEVELS,suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
                 practice=[dict(skill=k,n=evidence(k),measured=k in measured,source=proof[k][0]) for k in sorted(have,key=lambda k:(-evidence(k),k))],
                 mentions=sorted(weak))

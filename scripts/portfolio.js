@@ -4,25 +4,27 @@ document.body.append(portfolioBox)
 const portfolioStyle=document.createElement('style')
 portfolioStyle.textContent='#portfolio{border:1px solid #c8d9d2;border-radius:9px;color:#183730;width:min(920px,94vw);max-width:94vw;max-height:90vh;padding:0;line-height:1.65;font-size:15px}#portfolio::backdrop{background:#0c211e55}#portfolio .phd,#portfolio .ptabs,.pbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}#portfolio .phd{justify-content:space-between;padding:16px 24px 8px}#portfolio h2{font-size:20px;margin:0}#portfolio .ptabs{border-bottom:1px solid #dce7e2;padding:0 20px;position:sticky;top:0;background:white;z-index:3}#portfolio .ptabs button{border:none;background:white;border-radius:0;padding:12px;border-bottom:3px solid transparent}#portfolio .ptabs .pon{border-color:#126550;color:#126550;font-weight:600}#pbody{padding:20px 24px 28px;overflow-wrap:anywhere}#pbody textarea,#pbody input:not([type=checkbox]),#pbody select{display:block;width:100%;box-sizing:border-box;margin:4px 0 12px;border:1px solid #bfcfc9;padding:9px;font:inherit;border-radius:5px}#pbody input[type=checkbox]{display:inline;width:auto}#pbody label{display:block}#portfolio h3,.fitBlock h3{font-size:16px;margin:16px 0 8px;padding:0;border:none}#portfolio small,.fitBlock small{font-size:13px;display:block;color:#5a716a}#portfolio .pentry{padding:12px 0;border-bottom:1px solid #e0e9e4}#portfolio pre,.fitBlock pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:32vh;overflow:auto}#portfolio .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 18px}#portfolio button,.fitBlock button{white-space:normal}#portfolio .pentry button{padding:5px 10px}.fitBlock{margin:15px 0;padding:15px 18px;border-left:3px solid #4d8777;background:#f3f8f6;overflow-wrap:anywhere}.fitBlock p,#portfolio p{margin:7px 0}.fitBlock summary{cursor:pointer}.fitBlock .pwarn,#portfolio .pwarn{color:#994514}.fitBlock .pbar{justify-content:space-between}.pmark{color:#16644f;font-weight:600}#pbody .stickySave{position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #dae6e1}#pprint{display:none}@media print{body.printPortfolio>*:not(#pprint){display:none!important}body.printPortfolio{display:block!important;overflow:visible!important;height:auto!important}body.printPortfolio #pprint{display:block!important;white-space:pre-wrap;font:11pt/1.55 sans-serif;overflow-wrap:anywhere;color:#111}}'
 document.head.append(portfolioStyle)
-function readinessRisk(job,fit,profile){
- const unknown=reason=>({label:'待核',tone:'',reason})
- if(!profile?.reviewed||!profile.practice?.length)return unknown('个人资料中还没有可核对的实践记录。')
- if(job.titleOnly||!fit?.count||fit.label==='需核对 JD'||fit.rank===-1&&!fit.issues?.length)
-  return unknown('岗位正文或主要技术要求不足，暂不判断。')
- const clauses=(job.jd||'').split(/[。；\n]/).filter(t=>!(/加分|优先|preferred|nice to have/i.test(t)))
- const hard=clauses.some(t=>/独立(?:完成|承担|负责|开发|设计)|精通|深入(?:理解|掌握)|生产环境经验|丰富的.{0,8}经验|底层原理|expertise in/i.test(t))
- const hit=fit.hit.length,thin=fit.thin.length,n=fit.count
- if(!hit&&!thin&&n<2)return unknown('只有一项要求，尚无对应材料，请先核对实际经验。')
- const coverage=(hit+thin*.4)/n
- const high=coverage<.4&&(n>=3||hard||!hit)
- const low=coverage>=.75&&hit/n>=.6&&!hard
- const label=high?'高':low?'低':'中'
- const reason=['主要技术要求 '+n+' 项，已有实践 '+hit+' 项，只有文字提及 '+thin+' 项。',
-  hard?'岗位涉及独立交付或深入掌握，请核实熟练度。':'',
-  fit.gap.length?'优先核对 '+fit.gap.slice(0,4).join('、')+'。':'',
-  '根据已确认资料估计上手难度。缺少材料不代表不会。'].join('')
- return {label,tone:high?'high':low?'low':'mid',reason}
+function abilityData(a){
+ const risk=({low:'低',mid:'中',high:'高'})[a?.tone]||'待核'
+ return {risk,label:a?.label||'待核',tone:a?.tone||'',reason:a?.reason||'缺少判断依据。',tasks:a?.tasks||[]}
 }
+function abilityPanel(raw){
+ const a=abilityData(raw),e=safeText
+ const levels=D.portfolio.levels||[]
+ const lines=a.tasks.map(t=>{
+  const item=D.portfolio.knowledge?.[t.area]
+  const proof=item?.source
+  const related=t.level<t.target&&t.near.length?'可迁移经验 · '+t.near.join('、'):''
+  return '<div class="skillLine"><strong>'+e(t.area)+'</strong>　'+e(item?.manual===0?'尚未掌握':levels[t.level])+' → 岗位需要'+e(levels[t.target])+
+   (t.level>=t.target?'　✓':'')+'<small>岗位依据 · '+e(t.clause)+'</small>'+
+   (item?.manual!=null?'<small>自评更新于 '+e(item.date)+'</small>':'')+
+   (proof?'<small>'+e(proof.name)+' · '+e(proof.line)+'</small>':'')+
+   (related?'<small>'+e(related)+'</small>':'')+'</div>'
+ }).join('')
+ return '<details class="abilityPanel"><summary><span class="skillFlag '+a.tone+'">胜任风险 · '+a.risk+'</span>　胜任可能性 · '+a.label+'</summary><p>'+e(a.reason)+'</p>'+lines+
+ '<small>风险越高，预计独立上手越难。根据项目、当前自评和 JD 推断，不含学历、薪资或录用概率。没有记录的能力仍需核实。</small></details>'
+}
+portfolioStyle.textContent+='.skillFlag{display:inline-block;font-size:13px;padding:3px 7px;border:1px solid #c9d6d2;border-radius:5px;color:#53645e}.skillFlag.low{background:#eef5ff;color:#214e9a}.skillFlag.mid{background:#fff8e5;color:#78510d}.skillFlag.high{background:#fff0eb;color:#963727}.abilityPanel{margin:9px 0;font-size:14px;line-height:1.65}.abilityPanel summary{cursor:pointer}.abilityPanel small{display:block;color:#546b64}.skillLine{border-top:1px solid #dfebe6;padding:8px 0;overflow-wrap:anywhere}.knowledgeRow{padding:9px 0;border-bottom:1px solid #dfebe6}.knowledgeRow select{max-width:210px}.knowledgeRow b{min-width:115px}'
 const jobRank=(()=>{
  const esc=safeText,heads=['全部方向','全部筛选','全部企业']
  const choices=heads.map(()=>new Set()),items=new Map()
@@ -69,8 +71,8 @@ const jobRank=(()=>{
    const mismatch=x.days&&x.days_header&&x.days!==x.days_header
    const factors=[],tags=new Set([f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
    const firms=[x.company||'企业待核']
-   const readiness=readinessRisk(x,f,D.portfolio)
-   tags.add('胜任风险 · '+readiness.label)
+   const readiness=abilityData(f.readiness)
+   tags.add('胜任风险 · '+readiness.risk)
    if(f.monthly)tags.add('已披露月薪')
    const delay=D.preferences?.predictions?.[x.id]?.rate
    if(delay!=null)tags.add('暂缓倾向 · '+(delay>=50?'较高':delay>=25?'中等':'较低'))
@@ -368,13 +370,32 @@ const portfolioUI=(()=>{
  function pay(s){
    return s.total+' 个优先岗位 · '+s.n+' 个披露日薪 · '+(s.p50?'日薪起点中位数 '+s.p50+' 元'+(s.band?' · 中间一半约 '+s.band[0]+'–'+s.band[1]+' 元':''):'样本不足 3 个，暂不估价')
  }
+ function learning(p){
+   if(!p.knowledge)return ''
+   const sorted=Object.entries(p.knowledge).sort((a,b)=>b[1].current-a[1].current)
+   const row=([k,x])=>'<div class="knowledgeRow"><div class="pbar"><b>'+esc(k)+'</b><select aria-label="'+esc(k)+' 学习状态" data-area="'+esc(k)+'"><option value="">推测 · '+esc(p.levels[x.estimated])+'</option>'+
+    p.levels.map((n,i)=>'<option '+(x.manual===i?'selected':'')+' value="'+i+'">'+(i?n:'尚未掌握')+'</option>').join('')+'</select>'+
+    (x.date?'<small>'+esc(x.date)+' 自评</small>':'')+'</div>'+(x.source?'<small>'+esc(x.source.name)+' · '+esc(x.source.line)+'</small>':'')+'</div>'
+   return '<form id="pform"><h3>知识掌握与学习进度</h3><small>根据已确认经历推测。同一经历重复出现不加分，课程或技能清单只算接触。自评优先，改回推测即可取消。自评仅用于判断上手难度，不写入简历。</small>'+
+    sorted.filter(([,x])=>x.estimated||x.manual!=null).map(row).join('')+
+    '<details><summary>补充尚无记录的技能</summary>'+sorted.filter(([,x])=>!x.estimated&&x.manual==null).map(row).join('')+'</details>'+submit('保存学习状态并重新判断')+'</form>'
+ }
  function evaluation(){
    const p=D.portfolio
-   frame(1,briefPanel()+'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
+   frame(1,learning(p)+briefPanel()+'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
     '<h3>技术实践</h3><small>按已确认描述中的技术词和实践动作归类，来源份数不代表熟练度。未经确认的原文不计入。</small>'+
     (p.practice.map(x=>'<div class="pentry"><div class="pbar"><b>'+esc(x.skill)+'</b><small>'+x.n+' 份资料中有实践描述 · '+(x.measured?'含验证线索':'建议补充验证结果')+'</small>'+refButton(x.source)+'</div>'+esc(x.source.line)+'</div>').join('')||'<p>还没有实践描述。请在资料中补上个人任务、技术和结果。</p>')+
     '<p>仅提到，缺少实践说明 · '+join(p.mentions)+'</p><h3>岗位方向与日薪</h3><p>'+pay(p.salary)+'</p><small>只统计当前候选库里有实践证据覆盖至少六成主要技术词、未发现明确冲突的岗位。按日薪下限统计，仅供比较，不推算录用概率或个人报价。</small>'+
     p.routes.filter(r=>r.salary.total||r.hit.some(k=>!['Python','SQL','Git','Linux','C++','C语言','Excel'].includes(k))).map(r=>'<div class="pentry"><b>'+esc(r.name)+'</b> · '+(r.hit.length?'有实践依据':'待补实践')+'<p>已体现 '+join(r.hit)+'　可补充 '+join(r.gaps)+'</p><small>'+pay(r.salary)+'</small><div class="pbar">'+r.examples.map(x=>button(x.label,'jump('+JSON.stringify(x.id).replaceAll('"','&quot;')+')')).join('')+'</div></div>').join(''))
+   if(p.knowledge)bind(async()=>{
+    const values={}
+    for(const el of portfolioBox.querySelectorAll('[data-area]')){
+     const value=el.value===''?null:Number(el.value)
+     if(p.knowledge[el.dataset.area].manual!==value)values[el.dataset.area]=value
+    }
+    await api('studyLevels',{values})
+    await changed(1);await intentUI.sync()
+   })
  }
  function jump(id){
    close()
@@ -402,9 +423,7 @@ const portfolioUI=(()=>{
  function block(id){
    const f=fit(id)
    if(!f)return ''
-   const ability=jobRank.readiness(id)
-   return '<div class="fitBlock"><details><summary><b>个人匹配　</b>'+tag(id)+'</summary>'+button('我的资料','open()')+
-    (ability?'<p><b>胜任风险 · '+ability.label+'</b>　'+esc(ability.reason)+'</p>':'')+
+   return '<div class="fitBlock">'+abilityPanel(f.readiness)+'<details><summary><b>个人匹配　</b>'+tag(id)+'</summary>'+button('我的资料','open()')+
     (!D.portfolio.reviewed?'<p>请先核对一份资料。未提供的技能不作为能力不足处理。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
     (f.bonus.length?'<small>加分线索 · '+join(f.bonus)+'</small>':'')+
     f.issues.map(t=>'<p class="pwarn">'+esc(t)+'</p>').join('')+
@@ -545,7 +564,7 @@ const intentUI=(()=>{
    if(payload.poll&&$('itPrompt')){
     const old=$('itBody').scrollTop
     const keep=$('itBody').querySelector('.itSetup')
-    const opened=[...box.querySelectorAll('[data-row] details[open]')].map(d=>d.closest('[data-row]').dataset.row)
+    const opened=[...box.querySelectorAll('[data-row] details[open]')].map(d=>[d.closest('[data-row]').dataset.row,d.className])
     const focused=keep.contains(document.activeElement)?document.activeElement:null
     const pos=focused?.selectionStart,end=focused?.selectionEnd
     list()
@@ -555,7 +574,7 @@ const intentUI=(()=>{
      if(button&&next)button.replaceWith(next)
     }
     fresh.replaceWith(keep)
-    opened.forEach(i=>{const el=box.querySelector('[data-row="'+i+'"] details');if(el)el.open=true})
+    opened.forEach(([i,cls])=>{const el=box.querySelector('[data-row="'+i+'"] details.'+cls);if(el)el.open=true})
     if(focused){focused.focus({preventScroll:true});if(pos!=null)focused.setSelectionRange(pos,end)}
     $('itBody').scrollTop=old
    }else list()
@@ -686,7 +705,7 @@ const intentUI=(()=>{
    '<small>底稿决定内容，HTML 模板决定样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
-   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span></div><small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
+   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span></div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
     (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
@@ -747,7 +766,7 @@ const intentUI=(()=>{
   $('itApprove').onclick=async()=>{
    try{await sync('Approve',{job,version});open()}catch(e){warn(e)}
   }
-  $('itBody').innerHTML='<div class="itGrid"><div class="itLeft"><h3>原始 JD</h3><pre style="max-height:32vh;overflow:auto">'+esc(x.jd)+'</pre>'+
+  $('itBody').innerHTML='<div class="itGrid"><div class="itLeft">'+abilityPanel(row.readiness)+'<h3>原始 JD</h3><pre style="max-height:32vh;overflow:auto">'+esc(x.jd)+'</pre>'+
    (r.feedback.source?'<details class="itDiff"><summary>底稿对比 · '+r.changes.length+' 段变动</summary><small>'+esc(r.feedback.name)+'</small>'+
    (r.feedback.prompt?'<pre>本轮约束 · '+esc(r.feedback.prompt)+'</pre>':'')+
    r.changes.map(c=>'<button data-diff="'+c.part+'">定位第 '+(c.part+1)+' 段</button><pre class="before">原稿\n'+esc(c.before)+'</pre><pre class="after">本版\n'+esc(c.after)+'</pre>').join('')+
@@ -841,7 +860,7 @@ const preferenceUI=(()=>{
   const tone=valid?'color:rgb('+Math.round(25+150*rate)+',54,'+Math.round(172-132*rate)+');background:rgb('+Math.round(232+23*rate)+',240,'+Math.round(255-23*rate)+');border-color:currentColor':'color:#606c72;background:#f3f5f6;border-color:#dce1e3'
   const hint=valid?h.label+' · 同类 '+h.examples+' 条中暂缓 '+h.held+' 条，整体暂缓 '+D.preferences.delay.baseline+'%，小样本向整体比例调整':'同类已处理岗位不足 3 条'
   const a=jobRank.readiness(id)||{label:'待核',tone:'',reason:'请先核对岗位要求和个人资料。'}
-  return '<span class="riskPair"><span class="risk ability '+a.tone+'" title="'+esc(a.reason)+'">胜任风险 · '+a.label+'</span><span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span><span class="risk delay" style="'+tone+'" title="'+esc(hint)+'">暂缓 '+(valid?h.rate+'%':'待学')+'</span></span>'
+  return '<span class="riskPair"><span class="risk ability '+a.tone+'" title="'+esc('胜任可能性 · '+a.label+'。'+a.reason)+'">胜任风险 · '+a.risk+'</span><span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span><span class="risk delay" style="'+tone+'" title="'+esc(hint)+'">暂缓 '+(valid?h.rate+'%':'待学')+'</span></span>'
  }
  function compareDelay(a,b){
   const vals=D.preferences?.predictions||{}

@@ -169,6 +169,29 @@ class WorkbenchTests(unittest.TestCase):
             assert not call('Clear',expected=data['group'])['group']
             assert not db.execute('select 1 from intent_versions').fetchone()
 
+    def test_task_readiness(self):
+        import mastery
+        pf=w.portfolio
+        docs=[dict(id=1,name='例子',notes='编程开发  Python、C++、Git。负责 Python 后端开发。使用团队训练的模型，完成端侧部署。')]
+        profile=mastery.profile(self.db,docs*2,pf.skills,pf.SKILLS)
+        self.assertEqual(profile['Git']['current'],1)
+        self.assertEqual(profile['模型训练']['current'],0)
+        self.assertEqual(profile['端侧部署']['current'],3)
+        job=dict(id='demo',title='开发',jd='使用 Python 或 Java。完成模型训练。Git 优先。')
+        held={str(i):{'Python','模型训练'} for i in range(3)}
+        result=mastery.assess(job,profile,pf.skills,held)
+        self.assertEqual({t['area'] for t in result['tasks']},{'Python','模型训练'})
+        self.assertTrue(result['holdHint'])
+        self.assertFalse(mastery.assess(job,profile,pf.skills,{'other':held['0']})['holdHint'])
+        pf.action(self.db,dict(op='studyLevels',values={'模型训练':3}))
+        updated=mastery.profile(self.db,docs,pf.skills,pf.SKILLS)
+        ready=mastery.assess(job,updated,pf.skills,held)
+        self.assertEqual(ready['label'],'较大')
+        self.assertFalse(ready['holdHint'])
+        self.assertEqual(mastery.assess(dict(job,titleOnly=True),updated,pf.skills)['label'],'待核')
+        pf.action(self.db,dict(op='studyLevels',values={'模型训练':None}))
+        self.assertEqual(mastery.profile(self.db,docs,pf.skills,pf.SKILLS)['模型训练']['current'],0)
+
     def test_html_layout(self):
         import resume_layout
         raw=b'<style>.project {color:navy}</style><script>window.bad()</script><p>old text</p>'
