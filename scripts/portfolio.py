@@ -51,6 +51,7 @@ ROLES = {
 }
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS job_inbox(url TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS study_levels(area TEXT PRIMARY KEY,level INTEGER,stamp TEXT);
     CREATE TABLE IF NOT EXISTS evidence(
       id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,name TEXT,url TEXT,filename TEXT,
@@ -179,6 +180,9 @@ def store_brief(db,body,fingerprint):
 
 def action(db,data):
     op=data['op']
+    if op in ('linkPreview','linkList','linkSave','linkDelete'):
+        import job_links
+        return job_links.action(db,data)
     if op=='studyLevels':
         valid=set(mastery.TASKS)|{mastery.ALIASES.get(k,k) for k in SKILLS}
         for area,value in data['values'].items():
@@ -523,6 +527,10 @@ def report(db,rows):
                            examples=[dict(id=x['id'],label=x['company']+' · '+x['title']) for x in roles[role][:4]],
                            salary=salary(roles[role])))
     routes.sort(key=lambda x:(-len(x['hit']),-x['salary']['total'],-len(x['weak'])))
-    return dict(hasAssessment=bool(docs or adjusted),knowledge=knowledge,levels=mastery.LEVELS,suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
+    held_readiness={}
+    if holds:
+        for key,raw in db.execute('SELECT job,snapshot FROM held_jobs'):
+            held_readiness[key]=mastery.assess(dict(json.loads(raw),id=key),knowledge,skills,holds)
+    return dict(heldReadiness=held_readiness,hasAssessment=bool(docs or adjusted),knowledge=knowledge,levels=mastery.LEVELS,suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
                 practice=[dict(skill=k,n=evidence(k),measured=k in measured,source=proof[k][0]) for k in sorted(have,key=lambda k:(-evidence(k),k))],
                 mentions=sorted(weak-adjusted))

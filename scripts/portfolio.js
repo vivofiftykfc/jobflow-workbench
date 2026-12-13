@@ -1,3 +1,56 @@
+function attachJobLinks(form){
+ const field=form.elements.namedItem('url'),label=field.closest('label')
+ field.placeholder='https://…  粘贴公开职位详情页'
+ field.maxLength=4096
+ const box=document.createElement('div')
+ box.innerHTML='<div class="pbar"><button type="button" id="linkRead" class="main">读取网址</button><button type="button" id="linkSave">只存链接</button><details style="width:100%"><summary style="cursor:pointer" id="linkTotal">待整理</summary><div id="linkItems" style="max-height:145px;overflow:auto"></div></details></div><small role="status" id="linkHint" style="display:block;line-height:1.6;margin:7px 0 14px;color:#49635c">读取公开页面，不使用登录信息。也可以先把网址存到本机。</small>'
+ form.prepend(label,box)
+ const el=id=>box.querySelector('#link'+id),hint=msg=>el('Hint').textContent=msg
+ const call=(op,url)=>localAPI({action:'portfolio',op:'link'+op,url})
+ const fields=['company','title','jd'].map(k=>form.elements.namedItem(k))
+ let seq=0
+ function show(urls){
+  el('Total').textContent='待整理 · '+urls.length
+  el('Items').replaceChildren()
+  for(const url of urls){
+   const row=document.createElement('div'),pick=document.createElement('button'),remove=document.createElement('button')
+   row.className='pbar'
+   pick.type=remove.type='button'
+   pick.style.cssText='flex:1;min-width:0;text-align:left;text-overflow:ellipsis;overflow:hidden;white-space:nowrap'
+   pick.textContent=pick.title=url
+   remove.textContent='移除'
+   pick.onclick=()=>{
+    if(fields.some(f=>f.value)&&!confirm('切换网址会清空当前表单内容，继续吗？'))return
+    fields.forEach(f=>f.value='')
+    field.value=url;box.querySelector('details').open=false;el('Read').click()
+   }
+   remove.onclick=()=>run('Delete',url)
+   row.append(pick,remove);el('Items').append(row)
+  }
+ }
+ async function run(op,url){
+  const token=++seq
+  const original=fields.map(f=>f.value)
+  try{
+   if(op==='Preview')hint('正在读取公开页面…')
+   const r=await call(op,url)
+   if(token!==seq||!form.isConnected)return
+   if(r.problem)return hint(r.problem)
+   if(r.links){show(r.links);if(op!=='List')hint(op==='Save'?'已保存在本机待整理列表，相同链接只保留一次。':'已从待整理列表移除。');return}
+   if(field.value.trim()!==url||fields.some((f,i)=>f.value!==original[i]))return hint('输入已变化，未覆盖表单。')
+   if(fields.some(f=>f.value)&&!confirm('使用识别结果替换当前公司、岗位和正文？'))return hint('已保留原内容。')
+   fields.forEach(f=>{f.value=r.preview[f.name]||''})
+   hint('已读取，请核对公司、岗位和 JD，补齐后点底部保存。')
+  }catch{hint('读取失败，请手动填写或先保存链接。')}
+ }
+ for(const [id,op] of [['Read','Preview'],['Save','Save']])el(id).onclick=()=>{
+  if(field.reportValidity())run(op,field.value.trim())
+ }
+ field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('Read').click()}}
+ run('List','')
+ field.focus()
+}
+
 const portfolioBox=document.createElement('dialog')
 portfolioBox.id='portfolio'
 document.body.append(portfolioBox)
@@ -422,6 +475,7 @@ const portfolioUI=(()=>{
     editOpen=false
     await reload()
     await intentUI.sync()
+    if(localDialog.open&&localDialog.querySelector("[data-restore]"))holdUI.open()
     if(portfolioBox.open&&fields[0]?.isConnected)baseline(encodeURIComponent(current),'已保存，岗位评估已更新')
    })
  }
@@ -1036,7 +1090,7 @@ const holdUI=(()=>{
   localDialog.style.width='min(810px,94vw)'
   localDialog.addEventListener('close',()=>{localDialog.style.width=''},{once:true})
   localShow('暂缓岗位 · '+rows.length,'<small>暂缓不计入排除。岗位信息为暂缓时的快照，请在投递前核实是否仍在招。</small>'+
-   (rows.map(([id,x],i)=>'<section style="padding:16px 0;border-bottom:1px solid #d6e4dd"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><p>'+esc(x.stamp)+'</p><details><summary>查看原始 JD</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.jd||'暂无原始描述')+'</p></details><div class="pbar" style="margin-top:10px"><button data-restore="'+i+'">恢复到候选</button><button class="main" data-move="'+i+'">转入期望投递</button></div></section>').join('')||'<p>还没有暂缓的岗位。</p>'))
+   (rows.map(([id,x],i)=>'<section style="padding:16px 0;border-bottom:1px solid #d6e4dd"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><p>'+esc(x.stamp)+'</p>'+abilityPanel(D.portfolio.heldReadiness?.[id])+'<details><summary>查看原始 JD</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.jd||'暂无原始描述')+'</p></details><div class="pbar" style="margin-top:10px"><button data-restore="'+i+'">恢复到候选</button><button class="main" data-move="'+i+'">转入期望投递</button></div></section>').join('')||'<p>还没有暂缓的岗位。</p>'))
   for(const b of localDialog.querySelectorAll('[data-restore],[data-move]')){
    b.onclick=async()=>{
     const move=b.dataset.move!==undefined,job=rows[Number(b.dataset.move??b.dataset.restore)][0]

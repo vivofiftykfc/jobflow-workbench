@@ -204,6 +204,19 @@ def public_search(db,query):
 
 def change(db, data):
     action = data["action"]
+    if action=='sxsSearch':
+        import job_links
+        city,word=data['city'].strip(),data['keyword'].strip()
+        if not 1<=len(city)<=20 or not 1<=len(word)<=40:raise ValueError()
+        result={}
+        def save(topic,count,errors,rows):
+            for item in rows:
+                item.update(pay=item['pay_min'],days=item['days_header'])
+                upsert(db,item,'实习僧')
+            event(db,'',f'实习僧 · 核验 {count} 条，收录 {len(rows)} 条，读取异常 {errors} 条')
+            result['count']=len(rows)
+        job_links.sxs_search(city,[word],now()[:10],lambda:False,save)
+        return result
     if action=="publicSearch":
         return public_search(db,data['query'].strip())
     if action=="portfolio":
@@ -215,6 +228,7 @@ def change(db, data):
         if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
             raise ValueError("请输入 1 至 500 条岗位")
         keys = [upsert(db, x) for x in rows]
+        db.executemany('DELETE FROM job_inbox WHERE url=?',[(public_url(x['url']),) for x in rows])
         return {"id":keys[0], "count":len(keys)}
     if action in ("source", "remove", "refresh"):
         kind, slug = data["kind"], data["slug"].strip()

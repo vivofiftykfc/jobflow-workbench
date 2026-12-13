@@ -43,6 +43,33 @@ class WorkbenchTests(unittest.TestCase):
         rate(None)
         self.assertFalse(fit('会使用 Git。')['self_gap'])
 
+    def test_job_link_preview_and_inbox(self):
+        import job_links
+        def call(op,url):
+            return w.change(self.db,dict(action='portfolio',op='link'+op,url=url))
+        url='https://example.invalid/jobs/sample'
+        for _ in range(2):
+            self.assertEqual(call('Save',url)['links'],[url])
+        self.assertFalse(call('Delete',url)['links'])
+        for bad in ('http://example.invalid','https://127.0.0.1/',url+'?session=sample'):
+            self.assertIn('problem',call('Save',bad))
+        markup='<script type="application/ld+json">{"@type":"JobPosting","title":"Sample","hiringOrganization":{"name":"Example"},"description":"<p>Test</p>"}</script>'
+        with patch.object(job_links,'download',return_value=(markup,None)):
+            self.assertEqual(call('Preview',url)['preview'],dict(title='Sample',company='Example',jd='Test'))
+        with self.assertRaises(ValueError):
+            job_links.extract(markup*2)
+
+    def test_public_recommendations(self):
+        import job_links
+        link='<a href="/intern/inn_example">Example</a>'
+        page='<div class="new_job_name">Sample</div><a class="com-name">Example</a><div class="job_detail">Description</div><span class="job_position">示例市</span><div class="content_left">截止日期：2099-01-01</div><div class="resume_apply">投个简历</div>'
+        def fetch(url):
+            return (link if '/interns?' in url else page+link.replace('example','other')),None
+        rows=[]
+        with patch.object(job_links,'download',side_effect=fetch), patch.object(job_links.time,'sleep'):
+            job_links.sxs_search('示例市',['Sample'],'2098-01-01',lambda:False,lambda w,n,e,r:rows.extend(r))
+        self.assertEqual(len({r['url'] for r in rows}),2)
+
     def test_salary_periods(self):
         monthly=w.portfolio.monthly_pay
         for text,expected in [('实习工资 6–8K/月','6–8K/月'),('月薪 6000-8000 元','6000-8000 元'),('日薪 200 元/天',''),('房补 2000元/月',''),('未披露（AI估算：4.0–6.0千/月）',''),('面议','')]:
@@ -111,6 +138,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertFalse(w.state(self.db)['jobs'])
         call('holdAdd')
         self.assertIn(key,w.state(self.db)['held'])
+        self.assertIn(key,w.state(self.db)['portfolio']['heldReadiness'])
         self.assertFalse(call('intentList')['rows'])
         call('holdMove')
         self.assertFalse(w.state(self.db)['held'])

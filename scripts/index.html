@@ -20,7 +20,7 @@ dialog::backdrop{background:#10251c55}label{display:block;flex:1}label input,lab
 #progress button[aria-pressed=true]{color:#11654e;border-color:#11654e}
 #progress b{font-size:19px;margin-left:8px}
 </style>
-<header><h1>Jobflow 求职工作台</h1><button onclick="portfolioUI.open()">个人资料</button><button onclick="homeMap()">我的位置</button><button onclick="syncPanel()">实习僧同步</button><button onclick="feeds()">招聘来源</button><button onclick="publicSearch()">公开检索</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位</button></header>
+<header><h1>Jobflow 求职工作台</h1><button onclick="portfolioUI.open()">个人资料</button><button onclick="homeMap()">我的位置</button><button onclick="syncPanel()">实习僧同步</button><button onclick="feeds()">招聘来源</button><button onclick="searchSxs()">实习僧找岗</button><button onclick="publicSearch()">公开检索</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位 / 网址</button></header>
 <div id="progress" role="group" aria-label="投递跟进"></div><div id="jobFacets" class="row" style="padding:10px 3%;flex-wrap:wrap"></div><nav><input id="query" placeholder="公司、职位、城市或关键词" aria-label="搜索"><input type="number" min="0" id="pay" placeholder="最低日薪" aria-label="最低日薪"><input type="number" min="1" max="7" id="days" placeholder="每周最多天" aria-label="最多出勤"><select id="stage" aria-label="阶段"></select><button id="due" onclick="only=!only;draw()">待跟进</button><button id="hiddenTab" onclick="hiddenOnly=!hiddenOnly;draw()">已排除</button><button id="delaySort" onclick="$('fitSort').classList.remove('active');this.classList.toggle('active');draw()">暂缓概率优先</button><button id="fitSort" onclick="$('delaySort').classList.remove('active');this.classList.toggle('active');draw()">匹配优先</button><span id="count"></span></nav>
 <div id="notice" role="status"></div><main><aside id="list"></aside><article id="detail"></article></main><dialog id="dlg"></dialog><pre id="print"></pre>
 <script>
@@ -90,6 +90,9 @@ function draw(){
  D.versions.filter(v=>v.job===x.id).map(v=>'<details><summary>'+e(v.stamp)+'</summary><button onclick="version('+v.id+')">编辑并另存</button> <button onclick="printVersion('+v.id+')">打印 / PDF</button><pre>'+e(v.body)+'</pre></details>').join('')+
  '<h3>最近操作</h3>'+D.events.filter(v=>v.job===x.id).map(v=>'<p><small>'+e(v.stamp)+'</small>'+e(v.message)+'</p>').join('')
 }
+function searchSxs(){
+ modal('实习僧找岗','<p>按城市与关键词读取实习僧公开岗位和相似职位。最多核验 12 条详情，仅收录有投递入口且在有效期内的岗位。</p><label>城市<input required maxlength="20" name="city"></label><label>岗位关键词<input required maxlength="40" name="keyword"></label>',v=>submit({action:'sxsSearch',...v}))
+}
 function publicSearch(){
  modal('公开岗位检索','<p>使用模型设置中的 ChatGPT 官方订阅或 OpenAI API，检索并收录最多 10 条公开职位。请只填公开条件，不要填写住址或联系方式。</p><label>岗位、城市或企业<input required maxlength="240" name="query" placeholder="城市、方向及公开要求"></label>',v=>submit({action:'publicSearch',...v}))
 }
@@ -103,6 +106,7 @@ function area(label,key,value,rows){return '<label>'+label+'<textarea name="'+ke
 function add(edit=false){
  const x=edit?job():{}
  modal('公开招聘信息',input('公司','company',x,'text','required')+input('职位','title',x,'text','required')+input('公开 HTTPS 详情页','url',x,'url',edit?'readonly':'required')+'<div class="row">'+input('城市','city',x)+input('最低日薪','pay',x,'number','min="1"')+input('每周天数','days',x,'number','min="1" max="7"')+'</div>'+area('岗位正文','jd',x.jd,8),v=>submit({action:'import',rows:[v]}))
+ if(!edit)attachJobLinks($('dlg').querySelector('form'))
 }
 function follow(){const x=job();modal('更新进度','<label>阶段<select name="stage">'+opts(D.stages,x.stage)+'</select></label>'+input('跟进日期','due',x,'date')+area('记录与下一步','note',x.note,6),v=>submit({action:'follow',id:x.id,...v}))}
 function version(id){modal('另存材料',area('只保存希望留在本机的正文','body',D.versions.find(v=>v.id===id)?.body,16),v=>submit({action:'version',id:selected,...v}))}

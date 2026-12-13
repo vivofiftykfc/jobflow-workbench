@@ -29,6 +29,7 @@
 !/scripts/preferences.py
 !/scripts/model_router.py
 !/scripts/job_search.py
+!/scripts/job_links.py
 !/docs/images/architecture.svg
 !/docs/images/jobs-flow.svg
 !/docs/images/resume-flow.svg
