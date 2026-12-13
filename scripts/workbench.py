@@ -1,5 +1,6 @@
 """Local job discovery and application ledger. Python 3.10+, standard library."""
 import argparse
+import local_tools as local
 import datetime as dt
 import hashlib
 import html
@@ -16,7 +17,12 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("待筛选", "收藏", "准备中", "已投递", "面试", "录用", "未通过", "暂缓")
-SOURCES = {"greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
+WORKDAY = {"nvidia":"nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
+           "kla":"kla.wd1.myworkdayjobs.com/Search",
+           "microchip":"microchiphr.wd5.myworkdayjobs.com/External",
+           "hpe":"hpe.wd5.myworkdayjobs.com/Jobsathpe",
+           "broadcom":"broadcom.wd1.myworkdayjobs.com/External_Career"}
+SOURCES = {"workday":None, "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
            "lever": "https://api.lever.co/v0/postings/{}?mode=json&limit=100&skip={}"}
 TOKEN = secrets.token_urlsafe(32)
 
@@ -43,6 +49,7 @@ def connect():
       id INTEGER PRIMARY KEY, stamp TEXT, job TEXT, message TEXT);
     CREATE TABLE IF NOT EXISTS feeds(kind TEXT, slug TEXT, PRIMARY KEY(kind,slug));
     """)
+    local.init(db)
     return db
 
 
@@ -98,8 +105,11 @@ class DirectOnly(HTTPRedirectHandler):
         raise ValueError("招聘源发生重定向，请核实站点")
 
 
-def fetch(url):
+def fetch(url, body=None):
     req = Request(url, headers={"Accept":"application/json","User-Agent":"JobflowWorkbench/1"})
+    if body is not None:
+        req.add_header("Content-Type","application/json")
+        req.data=json.dumps(body).encode()
     with build_opener(DirectOnly).open(req, timeout=18) as response:
         data = response.read(16000001)
     if len(data) > 16000000:
@@ -108,6 +118,8 @@ def fetch(url):
 
 
 def check_feed(kind, slug):
+    if kind=="workday" and slug not in WORKDAY:
+        raise ValueError("未知站点")
     if kind not in SOURCES or not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", slug):
         raise ValueError("请填写招聘页的公开站点标识")
 
@@ -119,6 +131,25 @@ def plain(s):
 
 def postings(kind, slug):
     check_feed(kind, slug)
+    if kind == "workday":
+        host,site=WORKDAY[slug].split("/")
+        base=f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}"
+        for offset in range(0,2000,20):
+            page=fetch(base+"/jobs",dict(appliedFacets={},limit=20,offset=offset,searchText="Beijing intern"))
+            if not offset:
+                total=page["total"]
+            for item in page["jobPostings"]:
+                path=item["externalPath"]
+                if not path.startswith("/job/") or not re.search(r"实习|\bintern(ship)?s?\b",item["title"],re.I):
+                    continue
+                info=fetch(base+path)["jobPostingInfo"]
+                if not re.search("Beijing|北京",str([info.get("location"),info.get("additionalLocations")]),re.I):
+                    continue
+                yield dict(company=slug,title=info["title"],city="北京",jd=plain(info["jobDescription"]),
+                           url=f"https://{host}/{site}"+path)
+            if offset+20>=total:
+                return
+        raise ValueError("分页超限")
     if kind == "greenhouse":
         for x in fetch(SOURCES[kind].format(slug))["jobs"]:
             yield dict(company=x.get("company_name") or slug, title=x["title"], url=x["absolute_url"],
@@ -149,6 +180,8 @@ def refresh(db, kind, slug):
 
 def change(db, data):
     action = data["action"]
+    if action in ("start","stop","info","chat","metro"):
+        return local.action(db,data)
     if action == "import":
         rows = data["rows"]
         if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
@@ -168,6 +201,13 @@ def change(db, data):
     job = db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone()
     if not job:
         raise ValueError("岗位不存在")
+    if action in ("hide","restore"):
+        if action=="hide":
+            db.execute("INSERT OR REPLACE INTO hidden_jobs SELECT id,company,title,url FROM jobs WHERE id=?",(key,))
+        else:
+            db.execute("DELETE FROM hidden_jobs WHERE id=?",(key,))
+        event(db,key,"排除岗位" if action=="hide" else "恢复岗位")
+        return {}
     if action == "follow":
         stage, due, note = data["stage"], data.get("due",""), data.get("note","")
         if stage not in STAGES:
@@ -192,6 +232,19 @@ def state(db):
                      "versions":"SELECT * FROM versions ORDER BY id DESC",
                      "events":"SELECT * FROM events ORDER BY id DESC LIMIT 500"}.items():
         out[key] = [dict(row) for row in db.execute(sql)]
+    hidden={r[0] for r in db.execute("SELECT id FROM hidden_jobs")}
+    for x in out["jobs"]:
+        x["hidden"]=x["id"] in hidden
+    out["applications"]=local.snapshot(db)
+    for a in out["applications"]:
+        url="https://www.shixiseng.com/intern/"+a["code"]
+        item=next((x for x in out["jobs"] if x["url"].split("?")[0]==url or
+                   (x["company"],x["title"])==(a["company"],a["title"])),None)
+        if item:
+            item["platform"]=a["status"]
+            stage={"applied":"已投递","offer":"录用","interview":"面试","rejected":"未通过"}[local.stage(a["status"])]
+            if item["stage"] not in ("录用","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
+                item["stage"]=stage
     return out
 
 
@@ -216,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.host:
             return self.send({},403)
         if self.path == "/":
-            return self.send(Path(__file__).with_name("index.html").read_bytes().replace(b"__TOKEN__",TOKEN.encode()))
+            return self.send(Path(__file__).with_name("index.html").read_bytes().replace(b"/*LOCAL*/",Path(__file__).with_name("local.js").read_bytes()).replace(b"__TOKEN__",TOKEN.encode()))
         if self.path == "/state" and self.headers.get("X-Jobflow") == TOKEN:
             return self.send(state(self.server.db))
         self.send({},404)
@@ -253,7 +306,7 @@ def main():
             print("http://" + server.host, flush=True)
             server.serve_forever()
         elif args.action == "list":
-            for row in db.execute("SELECT id,company,title,stage FROM jobs"):
+            for row in db.execute("SELECT id,company,title,stage FROM jobs WHERE id NOT IN (SELECT id FROM hidden_jobs)"):
                 print(*row, sep="\t")
         elif args.action == "refresh":
             for kind, slug in db.execute("SELECT * FROM feeds").fetchall():

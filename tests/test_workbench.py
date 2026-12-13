@@ -21,6 +21,25 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_hidden_job_survives_refresh(self):
+        key=w.upsert(self.db,self.row)
+        w.change(self.db,dict(action="hide",id=key))
+        w.upsert(self.db,dict(self.row,jd="Updated"))
+        w.upsert(self.db,dict(self.row,url="https://example.invalid/jobs/2"))
+        self.assertEqual([key],[r["id"] for r in w.state(self.db)["jobs"] if r["hidden"]])
+        w.change(self.db,dict(action="restore",id=key))
+        self.assertFalse(any(r["hidden"] for r in w.state(self.db)["jobs"]))
+
+    def test_platform(self):
+        key=w.upsert(self.db,self.row)
+        for status in ("投递成功","被查看","面试","面试"):
+            w.local.save(self.db,[("inn_example","Example","Demo",status)])
+        state=w.state(self.db)
+        self.assertEqual(len(state["applications"]),1)
+        self.assertEqual(state["jobs"][0]["stage"],"面试")
+        self.assertEqual(w.local.stage("初筛 · 待定"),"applied")
+        self.assertEqual(w.local.stage("不合适"),"rejected")
+
     def test_new_database(self):
         for key in ("jobs","feeds","versions","events"):
             self.assertFalse(w.state(self.db)[key])
