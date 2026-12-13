@@ -126,11 +126,49 @@ const portfolioUI=(()=>{
    const f=await api('file',{key})
    saveBlob(new Blob([Uint8Array.from(atob(f.content),c=>c.charCodeAt(0))],{type:'application/octet-stream'}),f.filename)
  }
+ portfolioStyle.textContent+='.jobMeta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:7px 0 6px;font-size:13px;line-height:1.45}.jobMeta .firm,.jobMeta .wage,.fitTag{display:inline-flex;align-items:center;box-sizing:border-box;border-radius:5px;border:1px solid;padding:3px 8px;white-space:nowrap;line-height:1.4;font-size:13px;font-weight:500}.jobMeta .firm{display:block;overflow:hidden;text-overflow:ellipsis;max-width:min(100%,18em);border-color:#c6d4d0;color:#304640;background:#ffffffb0}.jobMeta .wage{margin-left:auto;font-weight:600;background:#eff9f4;border-color:#adcfc0;color:#09624d;font-variant-numeric:tabular-nums}.jobMeta .wage.unknown{color:#60716b;border-color:#d5dfdb;background:transparent}.fitTag{gap:6px;font-variant-numeric:tabular-nums}.fitTag:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.jobDesc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.65;color:#41554f;font-size:13px;margin:6px 0}.jobDesc em{font-style:normal;font-weight:600;color:#16624f;margin-right:7px}#portfolio .adviceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin:12px 0}#portfolio .adviceGrid section{border:1px solid #d5e4dd;padding:11px;background:#f5faf7;border-radius:6px}#portfolio .adviceGrid strong{display:block;font-size:17px;font-weight:600;margin:3px 0}#portfolio .adviceGrid button{padding:2px 9px;margin-top:6px;font-size:13px}#portfolio .adviceGrid small{line-height:1.5}#portfolio .formLead{border-top:1px solid #d7e4de;padding-top:14px;margin-top:16px}@media(max-width:540px){#portfolio .adviceGrid{grid-template-columns:1fr 1fr}#portfolio .adviceGrid strong{font-size:15px}.jobMeta .firm{max-width:55%}.jobMeta .wage,.jobMeta .firm,.fitTag{font-size:12px;padding:3px 6px}}'
+ function tag(id){
+   const f=fit(id)
+   if(!f)return ''
+   const ratio=f.label==='条件冲突'?0:f.count&&D.portfolio.reviewed?f.hit.length/f.count:null
+   const color=ratio===null?[92,105,111]:[31+Math.round(147*ratio),93-Math.round(43*ratio),175-Math.round(121*ratio)]
+   const rgb=color.join(',')
+   return '<span class="fitTag" title="低匹配为蓝，高匹配为红。条件冲突按低匹配显示，灰色表示待评估" style="color:rgb('+rgb+');border-color:rgba('+rgb+',.32);background:rgba('+rgb+',.08)">'+badge(id)+'</span>'
+ }
+ function meta(x){
+   const n=x.pay_min||x.pay
+   const price=n?n+(x.pay_max&&x.pay_max!==n?'–'+x.pay_max:'')+' 元/天':'日薪待核'
+   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></div>'
+ }
+ function brief(x){
+   const jd=fit(x.id)?.brief
+   return '<div class="jobDesc"><em>'+esc(jd?.topic||'JD')+'</em>'+esc(jd?.work||x.summary)+'</div>'
+ }
+ function suggestions(){
+   const p=D.portfolio,s=p.suggestions,sal=p.salary
+   if(!s)return ''
+   const card=(key,label,value,unit,note)=>'<section><small>'+label+'</small><strong>'+(value?esc(value)+unit:'样本不足')+'</strong><small>'+esc(note)+'</small>'+(value?button('填入','applyTip(&quot;'+key+'&quot;)'):'')+'</section>'
+   const schedule=(key,label,unit)=>{
+     const a=s[key]
+     return card(key,label,a.value,unit,a.value?'满足 '+a.covered+'/'+a.n+' 个岗位'+(a.value>1?'，减至 '+(a.value-1)+unit+' 可满足 '+a.fewer+' 个':''):'仅 '+a.n+' 个岗位披露')
+   }
+   return '<div class="pbar"><b>建议条件</b><small>按当前 '+sal.total+' 个优先岗位估算</small></div><div class="adviceGrid">'+
+    card('start','建议到岗日',s.start,'','预留一周后，选最近的周一')+
+    schedule('days','每周出勤',' 天')+schedule('months','连续实习',' 个月')+
+    card('pay','期望日薪参考',sal.p50?Math.round(sal.p50):null,' 元/天',sal.p50?sal.n+' 个岗位的日薪下限中位数':'仅 '+sal.n+' 个岗位披露')+
+    '</div><small>出勤和时长采用已披露要求的中位数，遇到两个中间值取较高者。建议供排期参考，按实际可承诺的时间填写。单项填入后，保存才会生效。</small>'
+ }
+ function applyTip(key){
+   const s=D.portfolio.suggestions
+   const v=key==='start'?s.start:key==='pay'?Math.round(D.portfolio.salary.p50):s[key].value
+   const field=el('pform').elements.namedItem(key)
+   if(field&&v){field.value=v;field.focus();editOpen=true}
+ }
  function settings(){
    const cfg=data.settings
-   frame(2,'<form id="pform"><small>这些条件只在本机参与评估，留空表示待核实。未填写时不会推断你的学历或可到岗时间。</small><div class="cols"><label>在读学历<select name="degree"><option value="">待补充</option>'+opt(['专科','本科','硕士','博士'],cfg.degree)+'</select></label>'+
+   frame(2,'<form id="pform">'+suggestions()+'<div class="pbar formLead"><b>我的条件</b><small>仅保存在本机，留空表示待核实</small></div><div class="cols"><label>在读学历<select name="degree"><option value="">待补充</option>'+opt(['专科','本科','硕士','博士'],cfg.degree)+'</select></label>'+
     [['year','毕业年份',2100],['days','每周最多出勤天数',7],['months','可实习月数',36],['pay','最低期望日薪（元）',10000]].map(([k,t,m])=>'<label>'+t+'<input type="number" min="'+(k==='year'?1900:1)+'" max="'+m+'" name="'+k+'" value="'+esc(cfg[k])+'"></label>').join('')+
-    '</div><label>默认原始简历<select name="base"><option value="">每次选择</option>'+baseOptions(cfg.base)+'</select></label>'+submit('保存并重新评估')+'</form>')
+    '<label>期望到岗日期<input type="date" name="start" value="'+esc(cfg.start)+'"></label></div><label>默认原始简历<select name="base"><option value="">每次选择</option>'+baseOptions(cfg.base)+'</select></label>'+submit('保存并重新评估')+'</form>')
    bind(async v=>{await api('settings',v);await changed(1)})
  }
  function baseOptions(key){
@@ -173,7 +211,7 @@ const portfolioUI=(()=>{
  function block(id){
    const f=fit(id)
    if(!f)return ''
-   return '<div class="fitBlock"><div class="pbar"><b>个人匹配 · '+badge(id)+'</b>'+button('我的资料','open()')+'</div>'+
+   return '<div class="fitBlock"><div class="pbar"><b>个人匹配　'+tag(id)+'</b>'+button('我的资料','open()')+'</div>'+
     (!D.portfolio.reviewed?'<p>请先核对一份资料。未提供的技能不作为能力不足处理。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
     (f.bonus.length?'<small>加分线索 · '+join(f.bonus)+'</small>':'')+
     f.issues.map(t=>'<p class="pwarn">'+esc(t)+'</p>').join('')+
@@ -222,5 +260,5 @@ const portfolioUI=(()=>{
    window.addEventListener('afterprint',()=>{document.body.classList.remove('printPortfolio');out.remove();portfolioBox.showModal()},{once:true})
    window.print()
  }
- return {open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
+ return {meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()

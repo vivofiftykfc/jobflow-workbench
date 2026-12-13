@@ -198,6 +198,8 @@ def action(db,data):
         cfg={k:int(data[k]) if data.get(k) else None for k in ('days','months','pay','year','base')}
         for k,m in [('days',7),('months',36),('pay',10000),('year',2100)]:
             if cfg[k] is not None and not 1<=cfg[k]<=m:raise ValueError()
+        start=data.get('start','')
+        cfg['start']=dt.date.fromisoformat(start).isoformat() if start else ''
         cfg['degree']=data.get('degree','')
         if cfg['degree'] not in LEVELS:raise ValueError()
         db.execute('INSERT OR REPLACE INTO fit_settings VALUES(1,?)',(json.dumps(cfg),))
@@ -248,6 +250,81 @@ def action(db,data):
     else:raise ValueError()
     return dict(ok=True)
 
+
+def schedule(x):
+    text=x.get('jd') or ''
+    days=x.get('days') or x.get('days_header')
+    if not days:
+        m=re.search(r'(?:每周|一周|周到岗)[^。；\n\d]{0,9}([1-7一二三四五六七])\s*天|([1-7])\s*天[/／]周',text)
+        if m:
+            n=m[1] or m[2]
+            days=int(n) if n.isdigit() else '一二三四五六七'.index(n)+1
+    m=re.search(r'(?:实习|在岗|到岗|连续|至少|最少|周期|时长)[^\d\n。；，]{0,8}(\d{1,2})\s*(?:[-~–至到]\s*\d{1,2}\s*)?个?月(?!\d)',text)
+    return days,int(m[1]) if m and 0<int(m[1])<=24 else None
+
+
+def recommendations(rows,today=None):
+    today=today or dt.date.today()
+    monday=today+dt.timedelta(days=7+(-today.weekday())%7)
+    times=[schedule(x) for x in rows]
+    result=dict(start=monday.isoformat())
+    for i,key in enumerate(['days','months']):
+        known=[t[i] for t in times if t[i]]
+        value=sorted(known)[len(known)//2] if len(known)>=3 else None
+        result[key]=dict(value=value,n=len(known),covered=sum(n<=value for n in known) if value else 0,
+                         fewer=sum(n<value for n in known) if value else 0)
+    return result
+
+
+def short_jd(x,role):
+    title=x.get('title','')
+    text=(x.get('jd') or '').strip()
+    topics=[
+        ('测开|测试|质量保障','软件测试'),('端侧|模型部署|推理优化|推理交付','模型部署'),
+        ('数据分析|数据运营','数据分析'),('数据生产|数据平台','数据工程'),('智能体|agent','AI 智能体'),
+        ('嵌入式|固件','嵌入式软件'),('视觉|感知|图像','视觉感知'),('语音|音频','语音技术'),
+        ('后端|服务端|后台','后端开发'),('全栈','全栈开发'),('前端','前端开发'),('机器人|具身','机器人'),
+        ('硬件|电子研发','硬件研发'),('大模型|llm','大模型应用'),('开发','软件开发')]
+    topic=next((v for rx,v in topics if re.search(rx,title,re.I)),role)
+    if topic=='其他方向':topic=''
+    if x.get('titleOnly') or not text:
+        return dict(topic=topic,work='仅有职位名称，具体职责待确认')
+    head=re.search(r'(?:岗位职责|工作职责|职位职责|工作内容|实习内容|职责描述|岗位描述|职位描述|responsibilities)\s*[：:]?',text,re.I)
+    duties=re.search(r'(岗位职责|工作职责|职责描述|研究课题包括|你将负责|具体职责)[】\s：:]*',text)
+    head=duties or head
+    if head:text=text[head.end():]
+    if '团队介绍' in text:
+        numbered=re.search(r'(?:^|\n)\s*1[、.．]\s*(?=\D)',text)
+        if numbered:text=text[numbered.end():]
+    text=re.split(r'任职要求|任职资格|(?<!符合)岗位要求|职位要求|任职条件|岗位资格|Qualifications',text,maxsplit=1,flags=re.I)[0]
+    text=re.sub(r'面向\d{4}届[^，。]{0,12}，','',text)
+    text=re.sub(r'Job Details[:：]\s*Job Description[:：]\s*','',text,flags=re.I)
+    text=re.sub(r'(?<!\w)1[、.．]\s*(?=负责|参与|设计|开发|研究|探索|协助|搭建|构建|针对|利用|基于)','\n',text)
+    text=re.sub(r'，(?:Python|英语|C\+\+|Java)[^，。]{0,20}加分项?','',text)
+    if 'integrated software solutions' in text and 'feature prototyping' in text:
+        return dict(topic=topic or '软件开发',work='根据客户和平台需求开发集成软件，参与功能原型设计和性能分析')
+    chunks=re.split(r'[。\n；;！？]|(?<=\w)\.\s+(?=[A-Z])',text[:6000])
+    best=''
+    for part in chunks:
+        t=re.sub(r'^[-*•·\s【】#]*(?:[（(]?\d{1,2}[.．、）)]\s*)?','',part).strip()
+        t=re.sub(r'^(?:你将|您将|主要职责|工作职责|岗位职责|日常工作|一句话描述|职责|具体工作|工作内容)\s*[：:]?\s*','',t)
+        t=re.split(r'(?:任职要求|任职资格|岗位要求|工作要求|职位要求|加分项|你需要|能力要求|资格要求|每周|一周到岗|，要求|，熟悉|，需具备|，具备|，掌握|，地点|，薪资|，实习期)',t)[0].strip(' ，：:')
+        if len(t)<6 or re.search(r'要求|优先|薪资|日薪|元[/／]|天[/／]周|实习时间|毕业|刷新|截止|招聘对象|福利|本科|硕士|学历|任职|专业背景|工作地点|【公司|公司介绍|团队介绍|我们|招募|团队正在|关于.{1,12}方向|你构建的是|加分|岗位名称|职位名称|我们是|我们相信|职位类型|面向.{0,8}届|https?://|^熟悉|^掌握|^具备|^有.{0,6}经验',t):continue
+        action=re.search(r'负责|参与|协助|建设|实现|研发|开发|维护|设计|搭建|构建|测试|编写|支持|部署|调试|分析|优化|验证|处理|研究|打造|提取|联调|接口|驱动|协议|校验|REST API|管理|交付|保障|探索|落地|推进|完成|对接|跟进|制作|运营|build|develop|implement|maintain|design|test|support|work on',t,re.I)
+        if not action:continue
+        if action.start()>26 and not t.startswith(('参与','基于','针对','为')):
+            if action.group() in ['负责','参与','协助']:t=t[action.start():]
+            elif len(t)>66:continue
+        t=re.sub(r'^(?:主要)?(?:负责|参与|协助)\s*','',t)
+        t=re.sub(r'^工程师(?=开发)','',t)
+        if len(t)<5:continue
+        best=t
+        break
+    if len(best)>52:
+        end=max(best.rfind(c,0,53) for c in '，,、：:（(')
+        best=best[:end] if end>=17 else best[:50].rstrip()+'…'
+    return dict(topic=topic,work=best.strip(' ，、') or '职责未明确，请核对原始职位')
+
 def constraints(x,cfg):
     text=x.get('jd') or ''
     issues=[]
@@ -257,14 +334,20 @@ def constraints(x,cfg):
             if not cfg.get(key):verify.append(f'补充可用{label}，岗位要求 {value}{unit}')
             elif cfg[key]<value:issues.append(f'要求 {value}{unit}，可提供 {cfg[key]}{unit}')
         else:verify.append('向招聘方确认'+label)
-    days=x.get('days') or x.get('days_header')
+    days,months=schedule(x)
     if x.get('days') and x.get('days_header') and x['days']!=x['days_header']:
         verify.append('出勤要求有冲突，请核对原文')
-    m=re.search(r'(?:每周|一周|周到岗)[^\n。；]{0,10}?([1-7一二三四五六七])\s*天',text)
-    if not days and m:days=int(m[1]) if m[1].isdigit() else '一二三四五六七'.index(m[1])+1
     check('days',days,'每周出勤',' 天/周')
-    m=re.search(r'(?:实习|在岗|到岗)[^\n。；]{0,10}?(?<!\d)(\d{1,2})\s*个?月',text)
-    check('months',int(m[1]) if m else None,'实习时长',' 个月')
+    check('months',months,'实习时长',' 个月')
+    if cfg.get('start'):
+        m=re.search(r'(20\d{2})[年./-](\d{1,2})[月./-](\d{1,2})日?(?:之前|以前|前|或更早)(?:可|能|须)?(?:到岗|入职)',text)
+        if m:
+            try:
+                limit=dt.date(*map(int,m.groups()))
+                if dt.date.fromisoformat(cfg['start'])>limit:issues.append('到岗晚于岗位要求 '+limit.isoformat())
+            except ValueError:pass
+        elif re.search(r'(?:尽快|立即|随时|近期|[一二两\d]+[周天日]内)(?:可|能)?(?:到岗|入职)',text):
+            verify.append('岗位要求尽快到岗，请确认能否在 '+cfg['start']+' 开始')
     need=x.get('degree','') or ''
     m=re.search(r'(本科|硕士|博士|研究生)(?:生)?(?:及以上|以上|起步|起招)',text)
     if m and not re.search('本科|大专',need):need=m[1]
@@ -359,7 +442,7 @@ def report(db,rows):
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
         clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
-        fits[x['id']]=dict(clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        fits[x['id']]=dict(brief=short_jd(x,role),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]
@@ -370,6 +453,6 @@ def report(db,rows):
                            examples=[dict(id=x['id'],label=x['company']+' · '+x['title']) for x in roles[role][:4]],
                            salary=salary(roles[role])))
     routes.sort(key=lambda x:(-len(x['hit']),-x['salary']['total'],-len(x['weak'])))
-    return dict(fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
+    return dict(suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
                 practice=[dict(skill=k,n=evidence(k),measured=k in measured,source=proof[k][0]) for k in sorted(have,key=lambda k:(-evidence(k),k))],
                 mentions=sorted(weak))

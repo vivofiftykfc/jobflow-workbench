@@ -125,6 +125,26 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIsNone(call("list")["brief"])
         self.assertIn("problem",call("saveBrief",**preview))
 
+    def test_short_jd_and_start(self):
+        p=w.portfolio
+        row=dict(self.row,title="软件测试实习生",jd="岗位职责：负责回归测试与接口验证。要求掌握 Python。2028年1月3日前到岗。")
+        brief=p.short_jd(row,"测试与质量")
+        self.assertEqual(brief,dict(topic="软件测试",work="回归测试与接口验证"))
+        self.assertIn("仅有职位名称",p.short_jd(dict(row,titleOnly=True),"")["work"])
+        p.action(self.db,dict(op="settings",start="2028-01-04"))
+        self.assertTrue(p.constraints(row,p.settings(self.db))[0])
+        with self.assertRaises(ValueError):
+            p.action(self.db,dict(op="settings",start="2028-02-31"))
+
+    def test_suggestion_samples(self):
+        p=w.portfolio
+        rows=[dict(self.row,days=x,jd="至少实习3个月") for x in (2,3,4,5)]
+        tips=p.recommendations(rows,p.dt.date(2030,1,1))
+        self.assertEqual(tips["start"],"2030-01-14")
+        self.assertEqual(tips["days"],dict(value=4,n=4,covered=3,fewer=2))
+        self.assertEqual(tips["months"]["value"],3)
+        self.assertIsNone(p.recommendations(rows[:2])["months"]["value"])
+
     def test_new_database(self):
         for key in ("jobs","feeds","versions","events"):
             self.assertFalse(w.state(self.db)[key])
