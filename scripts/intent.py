@@ -621,6 +621,7 @@ def action(db,d):
         return dict(parallelism=parallelism(),templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
                     group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(
+                               workMode=portfolio.work_mode(sources.get(r['job']) or snapshot),
                                terms=review_terms(snapshot,sources.get(r['job'],{})),
                                readiness=mastery.assess(snapshot,knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
                                **{k:snapshot[k] for k in ('title','company','jd')})

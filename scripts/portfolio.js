@@ -79,12 +79,21 @@ function abilityPanel(raw){
  '<small>风险越高，预计独立上手越难。根据项目、当前自评和 JD 推断，不含学历、薪资或录用概率。没有记录的能力仍需核实。</small></details>'
 }
 portfolioStyle.textContent+='.skillFlag{display:inline-block;font-size:13px;padding:3px 7px;border:1px solid #c9d6d2;border-radius:5px;color:#53645e}.skillFlag.low{background:#eef5ff;color:#214e9a}.skillFlag.mid{background:#fff8e5;color:#78510d}.skillFlag.high{background:#fff0eb;color:#963727}.abilityPanel{margin:9px 0;font-size:14px;line-height:1.65}.abilityPanel summary{cursor:pointer}.abilityPanel small{display:block;color:#546b64}.skillLine{border-top:1px solid #dfebe6;padding:8px 0;overflow-wrap:anywhere}.knowledgeRow{padding:9px 0;border-bottom:1px solid #dfebe6}.knowledgeRow select{max-width:210px}.knowledgeRow b{min-width:115px}'
+function workModeTag(x){
+ const mode=x.workMode||D.portfolio?.fits?.[x.id]?.workMode
+ const label=mode==='线上'?'线上':mode==='线下'?'线下':'办公方式待核'
+ const hint=label==='线上'?'支持远程实习，可能仍需部分到岗':label==='线下'?'岗位要求现场出勤或明确不支持远程':'暂无明确办公方式，请向招聘方确认'
+ return '<span class="workMode" data-mode="'+label+'" title="'+hint+'">'+label+'</span>'
+}
 const jobRank=(()=>{
  const esc=safeText,heads=['全部方向','全部筛选','全部企业']
  const choices=heads.map(()=>new Set()),items=new Map()
  let state,scope,menu
  const css=document.createElement('style')
  css.textContent=`
+ .workMode{display:inline-block;vertical-align:middle;white-space:nowrap;font-size:12px;font-weight:500;line-height:1.65;border-radius:5px;padding:2px 8px;border:1px dashed #c8d4cf;color:#5b6e67;background:#f8faf9}
+ .workMode[data-mode="线上"]{color:#08634f;background:#eff9f4;border:1px solid #acd6c2}
+ .workMode[data-mode="线下"]{color:#285574;background:#f3f8fc;border:1px solid #c2d9e7}
  .jobDesc em.topic{display:inline-block;padding:1px 7px;border-radius:4px;border:1px solid #bfd6db;background:#eff7fa;color:#235967;font-size:12px;font-weight:500;line-height:1.6;font-style:normal;margin-right:7px}
  .jobMeta .ratingPair{display:inline-flex;margin-left:auto;align-items:center;gap:6px;white-space:nowrap}
  .ratingPair .rating,.rankTitle strong{color:#88540c;background:#fff6e4;border:1px solid #eed6a6;padding:3px 7px;border-radius:5px;font-weight:600}
@@ -123,7 +132,7 @@ const jobRank=(()=>{
    const f=D.portfolio.fits[x.id]||{},t=topic(x),c=employers.get(x.id)||{},n=pay(x)
    const jd=x.titleOnly?'':x.jd||'',days=x.days||x.days_header
    const mismatch=x.days&&x.days_header&&x.days!==x.days_header
-   const factors=[],tags=new Set([f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
+   const factors=[],tags=new Set([f.workMode||'办公方式待核',f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
    const firms=[x.company||'企业待核']
    const readiness=abilityData(f.readiness)
    tags.add('胜任风险 · '+readiness.risk)
@@ -393,7 +402,7 @@ const portfolioUI=(()=>{
  }
  function meta(x){
    const info=wage(x),n=info.unit!=='薪资',price=info.unit==='月薪'&&!/月/.test(info.text)?'月薪 '+info.text:info.text
-   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="ratingPair">'+preferenceUI.risk(x.id)+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
+   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+workModeTag(x)+tag(x.id)+'<span class="ratingPair">'+preferenceUI.risk(x.id)+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
  }
  function brief(x){
    return '<div class="jobDesc"><em class="topic">'+esc(jobRank.topic(x))+'</em>'+esc((x.jd||'暂无 JD 正文').slice(0,220))+'</div>'
@@ -852,7 +861,7 @@ const intentUI=(()=>{
    '<small>关闭原版模式时，个人资料底稿决定内容，HTML 模板提供样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
-   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
+   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+workModeTag(r)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
     (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-exclude="'+i+'" '+(busy(r)?'disabled':'')+'>转为排除</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
@@ -1023,7 +1032,7 @@ const intentUI=(()=>{
   const x=r.snapshot,row=rows.find(t=>t.job===job)
   const order=r.feedback.layout?.order||{}
   const orderInfo=Object.keys(order).map(k=>({projects:'项目经历',skills:'专业技能',awards:'荣誉与成果',other:'其他项目'})[k]||'项目内要点')
-  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><div class="itTerms"><span>薪资　'+esc(r.terms?.pay||'待核实')+'</span><span>出勤　'+esc(r.terms?.days||'待核实')+'</span></div></div><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton
+  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><div class="itTerms">'+workModeTag(row||x)+'<span>薪资　'+esc(r.terms?.pay||'待核实')+'</span><span>出勤　'+esc(r.terms?.days||'待核实')+'</span></div></div><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton
   let dirty=()=>false
   const discard=()=>pendingEdit||(!dirty()&&!$('itNote')?.value.trim())||confirm('有修改尚未保存，放弃修改并继续吗？')
   $('itBack').onclick=()=>{if(discard())open()}

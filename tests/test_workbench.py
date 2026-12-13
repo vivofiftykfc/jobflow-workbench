@@ -175,6 +175,17 @@ class WorkbenchTests(unittest.TestCase):
         self.assertFalse(preferences.evaluate(self.db,jobs,hidden,set())[2])
         self.assertEqual(preferences.evaluate(self.db,jobs,hidden,set())[0]['samples'],5)
 
+    def test_work_modes(self):
+        import portfolio
+        cases={
+            '线上':['支持远程实习','可居家办公','工作地点：远程','可远程或现场办公','每周到岗两天，其余时间可远程','Remote internship','混合办公'],
+            '线下':['每周到岗 4 天','现场实习','不支持远程办公','只接受线下','线下面试，需要线下办公'],
+            '办公方式待核':['每周 3 天','线上面试','线下调试','线上问题排查','远程技术支持','尽快到岗','不要求每日坐班','远程实习待确认','不支持纯远程实习','']}
+        for mode,examples in cases.items():
+            for jd in examples:
+                with self.subTest(jd=jd):
+                    self.assertEqual(portfolio.work_mode(dict(jd=jd)),mode)
+
     def test_exclude_from_intent(self):
         key=w.upsert(self.db,self.row)
         def call(op,**extra):

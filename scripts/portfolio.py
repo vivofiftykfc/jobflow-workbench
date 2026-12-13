@@ -303,6 +303,50 @@ def recommendations(rows,today=None):
     return result
 
 
+def work_mode(job):
+    """Use explicit workplace language only. Hybrid internships support remote work."""
+    text=(job.get('title') or '')+'\n'+(job.get('jd') or '')
+    online=offline=denied=False
+    for part in re.split(r'[\n，,。；;！？!?]',text.lower()):
+        s=re.sub(r'\s+','',part)
+        # The channel for an interview, task or service is not the work location.
+        s=re.sub(r'(?:线上|线下|远程|现场|在线)(?:技术|视频|初试|复试)?'
+                 r'(?:面试|笔试|培训|会议|面谈|答辩|实操|调试|支持|排查|协助|教学|运维|控制|问题|服务|沟通|部署|测试|指导|实习证明)','',s)
+        s=re.sub(r'(?:不支持|不接受|不可|不能|不允许)(?:完全|全程|纯)(?:线上|远程)(?:办公|工作|实习)?','',s)
+        if not s:
+            continue
+        if re.search(r'(?:是否|不确定|未说明|未明确|未注明|待确认|需确认|不保证).{0,8}(?:远程|线上|居家)'
+                     r'|(?:远程|线上|居家).{0,6}(?:待定|待核|待确认|未明确|需确认)',s):
+            continue
+        if re.search(r'(?:不(?:能|可|允许|支持|接受|提供|考虑|开放|安排)|无法|禁止|谢绝|非|暂未开放|无|不)'
+                     r'(?:任何|全程|全)?(?:线上|远程|居家|在家)|(?:线上|远程|居家)(?:办公|实习|工作)?(?:不接受|不可|不支持|不允许)',s
+                     ) or re.search(r'\b(?:no|not)\s+remote\b',part):
+            denied=True
+            continue
+        if re.search(r'(?:远程|线上|居家|在家)(?:或现场|或线下)?(?:实习|工作|办公|出勤)'
+                     r'|(?:支持|接受|允许|可选|可|提供|安排|全程|全职|部分|纯|每周[一二三四五六日1-7]天)'
+                     r'(?:在家|远程|居家|线上)(?:$|[（）()、/]|与|或|和|一天|[1-7]天)'
+                     r'|(?:工作方式|办公方式|实习方式|实习形式|工作地点|办公地点)[:：]?(?:线上|远程|居家)'
+                     r'|(?:线上|远程)[/或、和与]?(?:线下|现场)(?:均可|皆可|都可|结合)'
+                     r'|(?:线下|现场)[/或、和与]?(?:线上|远程)(?:均可|皆可|都可|结合)'
+                     r'|[（(【](?:可远程|远程|线上)[】）)]|混合办公|居家实习|^远程$|^线上$',s
+                     ) or re.search(r'\b(?:fully remote|remote (?:internship|intern|work|position|role)|work from home|remote[- ]friendly)\b',part):
+            online=True
+        if re.search(r'无需|不用|不要求|不需要|不强制|不必|不限',s):
+            continue
+        if re.search(r'(?:现场|线下|到岗|到司|到公司|驻场)(?:实习|办公|工作|出勤)|坐班'
+                     r'|(?:每周|一周需|周需|至少)[^。；]{0,8}(?:到岗|到司|到公司|驻场)|(?:必须|需)(?:每周)?(?:到岗|到司|到公司|驻场)(?:$|[1-7一二三四五六七])'
+                     r'|(?:到岗|到司)[1-7一二三四五六七]天|仅限线下|只接受线下|^线下$'
+                     r'|(?:办公方式|实习方式|实习形式|工作地点)[:：]?线下|[（(【]线下[】）)]',s
+                     ) or re.search(r'\bon[- ]?site (?:internship|intern|work|position|role)\b',part):
+            offline=True
+    if online and denied:
+        return '办公方式待核'
+    if online:
+        return '线上'
+    return '线下' if offline or denied else '办公方式待核'
+
+
 def short_jd(x,role):
     title=x.get('title','')
     text=(x.get('jd') or '').strip()
@@ -516,7 +560,7 @@ def report(db,rows):
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
         clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good+sorted(overrides)))[:4]
-        fits[x['id']]=dict(readiness=readiness,covered=covered,self_ok=sorted(self_ok),self_gap=sorted(overrides-self_ok),brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        fits[x['id']]=dict(workMode=work_mode(x),readiness=readiness,covered=covered,self_ok=sorted(self_ok),self_gap=sorted(overrides-self_ok),brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]
