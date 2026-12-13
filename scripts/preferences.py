@@ -38,6 +38,46 @@ def remember(db,key,x,hide):
                (key,'hide' if hide else 'keep',json.dumps(features(x),ensure_ascii=False),x.get('company','')))
 
 
+def delay_stats(db,jobs,hidden,protected,stored):
+    # Keep one latest explicit decision per posting, without saving raw descriptions.
+    db.execute("CREATE TABLE IF NOT EXISTS delay_examples(job TEXT PRIMARY KEY, outcome TEXT, tags TEXT)")
+    decisions={k:('pass',json.loads(v)) for k,v in stored.items() if k in hidden}
+    for k,x in hidden.items():
+        decisions.setdefault(k,('pass',features(jobs.get(k,x))))
+    for k in protected:
+        if k in jobs and k not in hidden:
+            decisions[k]=('pass',features(jobs[k]))
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='intent_jobs'").fetchone():
+        for k,raw in db.execute("SELECT job,snapshot FROM intent_jobs WHERE active"):
+            decisions[k]=('pass',features(jobs.get(k,json.loads(raw))))
+    for k,x in held(db).items():
+        decisions[k]=('hold',features(jobs.get(k,x)))
+    previous={r[0]:(r[1],json.loads(r[2])) for r in db.execute('SELECT * FROM delay_examples')}
+    for k,(outcome,tags) in decisions.items():
+        if previous.get(k)!=(outcome,tags):
+            db.execute('INSERT OR REPLACE INTO delay_examples VALUES(?,?,?)',(k,outcome,json.dumps(tags,ensure_ascii=False)))
+    previous.update(decisions)
+    stat=defaultdict(lambda:[0,0])
+    for outcome,tags in previous.values():
+        for f in set(tags):
+            stat[f][0]+=int(outcome=='hold')
+            stat[f][1]+=1
+    total=len(previous)
+    n=sum(outcome=='hold' for outcome,_ in previous.values())
+    base=n/total if total else 0
+    def predict(x):
+        fs=features(x)
+        valid=[f for f in fs if f in stat and stat[f][1]>=3]
+        if not valid:
+            return dict(rate=None,examples=0)
+        key=max(valid,key=lambda f:(f.count(' · ')>=2,f.startswith('方向 · '),stat[f][1]))
+        hits,count=stat[key]
+        return dict(rate=round(100*(hits+3*base)/(count+3)),examples=count,held=hits,label=key)
+    summary=dict(count=total,held=n,baseline=round(100*base) if total else None)
+    return summary,{k:predict(x) for k,x in jobs.items() if k not in hidden}
+
+
+
 def evaluate(db,jobs,hidden,protected):
     init(db)
     stored={r[0]:r[1] for r in db.execute("SELECT job,features FROM preference_events WHERE decision='hide'")}
@@ -78,10 +118,12 @@ def evaluate(db,jobs,hidden,protected):
             if best['auto'] and k not in protected:
                 auto[k]='自动排除 · '+best['label']+' · 已手动排除 '+str(best['count'])+' 条同类岗位'
     summary=dict(enabled=enabled,samples=len(hidden),rules=ranked,automatic=len(auto),restored=len(restored))
+    summary['delay'],predictions=delay_stats(db,jobs,hidden,protected,stored)
     text=json.dumps(summary,ensure_ascii=False)
     previous=db.execute('SELECT summary FROM preference_rules WHERE id=1').fetchone()
     if not previous or previous[0]!=text:
         db.execute('INSERT OR REPLACE INTO preference_rules VALUES(1,?,?)',(int(enabled),text))
+    summary["predictions"]=predictions
     return summary,risks,auto
 
 

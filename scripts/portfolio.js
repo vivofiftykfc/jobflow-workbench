@@ -50,6 +50,9 @@ const jobRank=(()=>{
    const mismatch=x.days&&x.days_header&&x.days!==x.days_header
    const factors=[],tags=new Set([f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
    const firms=[x.company||'企业待核']
+   if(f.monthly)tags.add('已披露月薪')
+   const delay=D.preferences?.predictions?.[x.id]?.rate
+   if(delay!=null)tags.add('暂缓倾向 · '+(delay>=50?'较高':delay>=25?'中等':'较低'))
    if(c.world)firms.push('世界500强')
    if(c.china)firms.push('中国500强')
    if(c.local)firms.push('北京其他企业')
@@ -66,7 +69,7 @@ const jobRank=(()=>{
    const usable=D.portfolio.reviewed&&f.count&&f.rank>=0&&!x.titleOnly&&f.label!=='需核对 JD'
    add('个人匹配',30,usable?Math.round(30*f.hit.length/f.count):null,usable?'实践覆盖 '+f.hit.length+' / '+f.count+' 项技术要求':'缺少已确认实践或明确技术要求')
    const pct=n&&wages.length>=3?Math.round(100*(wages.filter(v=>v<n).length+0.5*wages.filter(v=>v===n).length)/wages.length):null
-   add('薪资',20,pct===null?null:Math.round(pct/5),!n?'未公开日薪':n+' 元/天起，'+(pct===null?'可比样本不足':'在 '+wages.length+' 条已知日薪中约为第 '+pct+' 百分位'))
+   add('薪资',20,pct===null?null:Math.round(pct/5),!n?(f.monthly?'已披露月薪 '+f.monthly+'，不参与日薪比较':'未公开日薪'):n+' 元/天起，'+(pct===null?'可比样本不足':'在 '+wages.length+' 条已知日薪中约为第 '+pct+' 百分位'))
    const signals=rx=>[...new Set(jd.match(rx)||[])].slice(0,4)
    const benefits=signals(/餐补|饭补|免费午餐|交通补|班车|住宿补|提供住宿|房补|实习保险|健身房/g)
    const risk=signals(/频繁出差|倒班|轮班|夜班|高强度|大小周|抗压能力强|接受加班/g)
@@ -145,7 +148,7 @@ const jobRank=(()=>{
   return '<section class="rankBox"><div class="rankTitle"><b>推荐指数</b><strong>'+('★'.repeat(r.stars)+'☆'.repeat(5-r.stars))+'　'+r.score+' / 100</strong>已知权重 '+r.known+'%</div>'+
    (r.issues.length?'<p>'+esc(r.issues.join('、'))+'</p>':'')+
    '<small>'+esc(r.factors.filter(a=>a.value!==null).sort((a,b)=>b.value-a.value).slice(0,2).map(a=>a.why).join(' · ')||'资料不足，建议先核实岗位信息')+'</small>'+
-   '<details><summary>查看七项评分与公司评价</summary>'+r.factors.map(a=>'<div class="rankRow"><b>'+a.name+'</b><span>'+(a.value===null?'待核':a.value+'/'+a.max)+'</span><span>'+esc(a.why)+'</span></div>').join('')+
+   preferenceUI.delayDetail(x.id)+'<details><summary>查看七项评分与公司评价</summary>'+r.factors.map(a=>'<div class="rankRow"><b>'+a.name+'</b><span>'+(a.value===null?'待核':a.value+'/'+a.max)+'</span><span>'+esc(a.why)+'</span></div>').join('')+
    selector('我的公司评价','firmRating:'+x.company)+selector('发展前景 · '+r.sector,'industryRating:'+r.sector)+
    '<small>评价仅保存在本浏览器，同公司或同一行业共享，行业不明时按岗位方向记录。缺项按一半权重暂估，已知权重低于 45% 或排班矛盾最高 59 分，明确条件冲突最高 39 分。每 20 分升一星，80 分起五星。星级用于比较岗位，不代表录取概率。</small></details></section>'
  }
@@ -298,14 +301,18 @@ const portfolioUI=(()=>{
    const rgb=color.join(',')
    return '<span class="fitTag" title="低匹配为蓝，高匹配为红。条件冲突按低匹配显示，灰色表示待评估" style="color:rgb('+rgb+');border-color:rgba('+rgb+',.32);background:rgba('+rgb+',.08)">'+badge(id)+'</span>'
  }
+ function wage(x){
+   const n=x.pay_min||x.pay,m=fit(x.id)?.monthly
+   if(n)return {unit:'日薪',text:n+(x.pay_max&&x.pay_max!==n?'–'+x.pay_max:'')+' 元/天'}
+   if(m)return {unit:'月薪',text:m}
+   return {unit:'薪资',text: /薪资面议|薪酬面议|工资面议|待遇面议/.test(x.jd||'')?'面议':'薪资待核'}
+ }
  function meta(x){
-   const n=x.pay_min||x.pay
-   const price=n?n+(x.pay_max&&x.pay_max!==n?'–'+x.pay_max:'')+' 元/天':'日薪待核'
+   const info=wage(x),n=info.unit!=='薪资',price=info.unit==='月薪'&&!/月/.test(info.text)?'月薪 '+info.text:info.text
    return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="ratingPair">'+preferenceUI.risk(x.id)+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
  }
  function brief(x){
-   const jd=fit(x.id)?.brief
-   return '<div class="jobDesc"><em class="topic">'+esc(jobRank.topic(x))+'</em>'+esc(jd?.work||x.summary)+'</div>'
+   return '<div class="jobDesc"><em class="topic">'+esc(jobRank.topic(x))+'</em>'+esc((x.jd||'暂无 JD 正文').slice(0,220))+'</div>'
  }
  function suggestions(){
    const p=D.portfolio,s=p.suggestions,sal=p.salary
@@ -374,15 +381,15 @@ const portfolioUI=(()=>{
  function block(id){
    const f=fit(id)
    if(!f)return ''
-   return '<div class="fitBlock"><div class="pbar"><b>个人匹配　'+tag(id)+'</b>'+button('我的资料','open()')+'</div>'+
+   return '<div class="fitBlock"><details><summary><b>个人匹配　</b>'+tag(id)+'</summary>'+button('我的资料','open()')+
     (!D.portfolio.reviewed?'<p>请先核对一份资料。未提供的技能不作为能力不足处理。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
     (f.bonus.length?'<small>加分线索 · '+join(f.bonus)+'</small>':'')+
     f.issues.map(t=>'<p class="pwarn">'+esc(t)+'</p>').join('')+
-    '<h3>简历怎么改</h3>'+advice(f).map(t=>'<p>'+esc(t)+'</p>').join('')+
+    '</details><details><summary><b>简历怎么改</b></summary>'+advice(f).map(t=>'<p>'+esc(t)+'</p>').join('')+
     (f.verify.length?'<p>还需核实 · '+join(f.verify)+'</p>':'')+
     (f.clauses.length?'<details><summary>查看对应的 JD 片段</summary>'+f.clauses.map(c=>'<p>'+esc(c)+'</p>').join('')+'</details>':'')+
     (f.refs.length?'<details><summary>查看匹配原句与来源（'+f.refs.length+'）</summary>'+f.refs.map(r=>'<p>'+refButton(r)+' '+esc(r.line)+'</p>').join('')+'</details>':'')+
-    '<small>比例表示有实践证据的技术词数 / 识别到的主要技术词数。请人工核对必选和加分要求。</small><div class="pbar">'+button('按资料改简历','compose()',true)+button('技术与日薪','open(1)')+'</div></div>'
+    '<small>比例表示有实践证据的技术词数 / 识别到的主要技术词数。请人工核对必选和加分要求。</small><div class="pbar">'+button('按资料改简历','compose()',true)+button('技术与日薪','open(1)')+'</div></details></div>'
  }
  function currentJob(){
    return Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):{...D.jobs[selected],id:selected}
@@ -423,7 +430,7 @@ const portfolioUI=(()=>{
    window.addEventListener('afterprint',()=>{document.body.classList.remove('printPortfolio');out.remove();portfolioBox.showModal()},{once:true})
    window.print()
  }
- return {meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
+ return {wage,meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()
 const intentUI=(()=>{
  const esc=safeText,box=document.createElement('section')
@@ -661,6 +668,11 @@ const preferenceUI=(()=>{
  #prefsPanel input[type=checkbox]{width:auto;display:inline;margin:0 6px 0 0}
  #prefsPanel [hidden]{display:none}
  #prefsPanel .pbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+ .fitBlock>details+details{border-top:1px solid #d6e5df;margin-top:9px;padding-top:9px}
+ .fitBlock>details[open]>summary{margin-bottom:10px}
+ .jobMeta .ratingPair{flex-wrap:wrap;max-width:100%;justify-content:flex-end}
+ .jobMeta .riskPair{display:inline-flex;gap:5px;flex-wrap:wrap}
+ .jobMeta .risk.delay{color:#4d5185;background:#f4f4fc;border-color:#d8d8ee}
  .jobMeta .risk{color:#556964;border:1px solid #cddbd7;background:#f5f8f7;font-size:12px;padding:3px 6px;border-radius:5px}
  .jobMeta .risk.high{color:#913c2c;background:#fff0ea;border-color:#eab5a3}
  .jobMeta .risk.mid{color:#775413;background:#fff9e8;border-color:#e6d6ab}
@@ -676,12 +688,25 @@ const preferenceUI=(()=>{
   const r=D.risks?.[id]
   const level=r?.protected?'保留':r?.level||'待学'
   const title=r?r.label+' · 排除 '+r.count+' 条，正向 '+r.positive+' 条'+(r.protected?' · 已保护':''):'同类手动排除记录不足两条'
-  return '<span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span>'
+  const h=D.preferences?.predictions?.[id],valid=h?.rate!=null
+  const hint=valid?h.label+' · 同类 '+h.examples+' 条中暂缓 '+h.held+' 条，整体暂缓 '+D.preferences.delay.baseline+'%，小样本向整体比例调整':'同类已处理岗位不足 3 条'
+  return '<span class="riskPair"><span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span><span class="risk delay" title="'+esc(hint)+'">暂缓 '+(valid?h.rate+'%':'待学')+'</span></span>'
+ }
+ function compareDelay(a,b){
+  const vals=D.preferences?.predictions||{}
+  return (vals[b.id]?.rate??-1)-(vals[a.id]?.rate??-1)||jobRank.compare(a,b)
+ }
+ function delayDetail(id){
+  const h=D.preferences?.predictions?.[id],s=D.preferences?.delay
+  if(h?.rate==null)return '<small>暂缓倾向 · 同类已处理岗位不足 3 条，暂不估算。</small>'
+  return '<small>暂缓估计 '+h.rate+'% · 整体 '+s.baseline+'% · '+esc(h.label)+'，同类 '+h.examples+' 条中暂缓 '+h.held+' 条。此项不影响推荐分或自动排除。</small>'
+
  }
  function open(){
   const p=D.preferences
   if(!p)return
   show('排除偏好','<div class="pbar"><b>手动排除 '+p.samples+' 条 · 自动移出 '+p.automatic+' 条</b><button id="prefAuto">'+(p.enabled?'关闭自动排除':'开启自动排除')+'</button></div>'+
+   '<p>暂缓记录 · '+p.delay.held+' / '+p.delay.count+' 条，整体暂缓率 '+(p.delay.baseline??0)+'%。按同方向、出勤和薪资区间比较，优先使用满足 3 条的细分组，加入 3 条整体平均样本平滑估计。只统计有明确操作的岗位，每个岗位按最近决定计一次。</p>'+
    '<small>按手动排除记录学习，每次刷新重算。下方是相关性，无法确认你当时排除的原因。收藏、期望投递、投递和恢复记录优先保留。自动移出的岗位可以在排除记录中恢复。</small>'+
    '<p>自动排除需要同时满足方向和具体条件、手动排除至少 5 条且来自 3 家企业、同类排除占比至少 80%，且没有正向反例。</p>'+
    (p.rules.map(r=>'<div class="prefLine"><b>'+esc(r.label)+'</b>　'+(r.auto?'自动排除':'风险 · '+r.level)+'<small>已排除 '+r.count+' 条 · '+r.firms+' 家企业 · 正向反例 '+r.positive+' 条</small></div>').join('')||'手动排除同类岗位两次后开始显示规律。'))
@@ -737,7 +762,7 @@ const preferenceUI=(()=>{
   $('modelTest').onclick=()=>run(false);$('modelSave').onclick=()=>run(true)
  }
  modal.onclose=()=>{modal.innerHTML=''}
- return {risk,open,models}
+ return {risk,open,models,compareDelay,delayDetail}
 })()
 
 

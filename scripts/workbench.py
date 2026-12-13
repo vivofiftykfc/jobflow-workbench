@@ -190,7 +190,7 @@ def public_search(db,query):
         'jobs':dict(type='array',items=dict(type='object',additionalProperties=False,
             required=['company','title','city','url','jd'],
             properties={k:dict(type='string') for k in ('company','title','city','url','jd')}))})
-    results=job_search.search(db,'只返回仍在招的实习岗位，最多十条，jd 保留职责和要求。'+query,schema)
+    results=job_search.search(db,'只返回仍在招的实习岗位，最多十条，jd 保留岗位职责、要求和薪资原文，月薪不换算，不采纳估算。'+query,schema)
     count=0
     for row in results[:10]:
         try:

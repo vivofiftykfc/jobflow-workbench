@@ -385,6 +385,28 @@ def constraints(x,cfg):
     return issues,verify
 
 
+def monthly_pay(text):
+    """Keep an explicit monthly quotation intact. Ignore benefits and day rates."""
+    number=r'(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)'
+    value=number+r'\s*(?:[kK千万])?'
+    amount=r'(?:人民币|[¥￥])?\s*'+value+r'(?:\s*[-–—~～至到]\s*'+value+r')?\s*(?:元|人民币)?'
+    period=r'(?:[/／]\s*(?:个)?月|每月|[·•]\s*月薪)'
+    prefix=r'(?:月薪|月工资|月度薪资|月收入|每月薪资|月实习工资|月实习薪资|月基本工资)\s*(?:为|约为|约|[:：])?\s*'
+    rx=re.compile('(?:'+prefix+')?(?P<amount>'+amount+')'+period+'|'+prefix+'(?P<explicit>'+amount+r')(?![\d./／天日])')
+    for m in rx.finditer(text or ''):
+        quote=m.group('amount') or m.group('explicit')
+        context=text[max(0,m.start()-16):m.start()].strip()
+        if re.search(r'(?:估算|预估|推测|估计|参考薪资|未披露|补贴|餐补|房补|住宿|交通补助|奖金|补助|津贴|社保|租金|房租|转正后|正式员工|预算|报销|补偿|培训费|费用)[^\n，。；]{0,8}$',context):
+            continue
+        if re.match(r'\s*(?:[/／]\s*(?:日|天|小时)|餐补|房补|补贴|补助|津贴|住宿费|奖金|估算|预估|个?月)',text[m.end():]):
+            continue
+        if not re.search(r'[kK千万]|\d{3,}|\d,\d{3}',quote):
+            continue
+        return (quote+text[m.end('amount'):m.end()] if m.group('amount') else quote).strip()
+    return ''
+
+
+
 def salary(rows):
     values=[x.get('pay_min') or x.get('pay') for x in rows]
     values=[v for v in values if v and v>0]
@@ -462,7 +484,7 @@ def report(db,rows):
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
         clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
-        fits[x['id']]=dict(brief=short_jd(x,role),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        fits[x['id']]=dict(brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]

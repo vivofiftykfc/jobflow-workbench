@@ -21,6 +21,29 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_salary_periods(self):
+        monthly=w.portfolio.monthly_pay
+        for text,expected in [('实习工资 6–8K/月','6–8K/月'),('月薪 6000-8000 元','6000-8000 元'),('日薪 200 元/天',''),('房补 2000元/月',''),('未披露（AI估算：4.0–6.0千/月）',''),('面议','')]:
+            with self.subTest(text=text):
+                self.assertEqual(monthly(text),expected)
+
+    def test_delay_prediction(self):
+        import preferences
+        jobs={str(i):dict(self.row,title='软件开发实习',days=4) for i in range(6)}
+        jobs['5']['title']='机械研发实习'
+        jobs['5']['days']=2
+        for k in ['0','1']:
+            preferences.hold(self.db,dict(job=k,item=jobs[k],op='holdAdd'))
+        def sample():
+            return preferences.evaluate(self.db,jobs,{},set(['2','5']))[0]
+        p=sample()
+        self.assertEqual(p['delay']['count'],4)
+        self.assertEqual(p['predictions']['3']['examples'],3)
+        self.assertEqual(p['predictions']['3']['rate'],58)
+        preferences.hold(self.db,dict(job='0',op='holdMove'))
+        self.assertEqual(sample()['delay']['held'],1)
+        self.assertEqual(sample()['delay']['count'],4)
+
     def test_official_search_routing(self):
         import job_search
         with patch.object(job_search,'login',return_value=True):
