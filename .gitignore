@@ -26,3 +26,5 @@
 !/scripts/build_map.mjs
 !/scripts/extract_map.py
 !/scripts/intent.py
+!/scripts/preferences.py
+!/scripts/model_router.py

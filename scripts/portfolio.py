@@ -148,20 +148,12 @@ def generate_brief(db):
         tags['验证建议']='用已有视觉项目对比各阶段耗时，记录板卡、分辨率、帧率和延迟'
     fields=['focus','strength','next']
     try:
-        models=[m for m in loopback('/api/tags')['models'] if 0<m.get('size',0)<9000000000
-                and not m.get('remote_host') and not m.get('remote_model')
-                and not re.search('cloud|embed|vision-only',m['name'],re.I)]
-        if not models:
-            raise ValueError()
-        name=max(models,key=lambda m:m['size'])['name']
+        import model_router
         prompt=('写三句简短的中文实习求职建议。只用给出的技能标签，勿编造项目、熟练度、薪资或录用概率。'
                 'focus 只给一项最值得投的具体岗位和一个相邻方向。strength 用两三项有实践的技能解释优势。'
                 'next 给出具体的项目验证步骤。优先使用首选方向和验证建议。只给建议，不推测做过的任务，避免入门练习。每句不超过45字。'
                 +json.dumps(tags,ensure_ascii=False))
-        schema=dict(type='object',required=fields,properties={k:dict(type='string') for k in fields})
-        response=loopback('/api/generate',dict(model=name,prompt=prompt,stream=False,think=False,
-            keep_alive='1m',format=schema,options=dict(temperature=0.15,num_predict=380,num_ctx=2048)))
-        result=json.loads(response['response'])
+        name,result=model_router.complete(db,prompt,fields,brief=True)
         if any(not isinstance(result[k],str) or not 2<=len(result[k].strip())<=100 for k in fields):
             raise ValueError()
         # Do not present unsupported skill names as demonstrated strengths.
@@ -169,7 +161,7 @@ def generate_brief(db):
             result['strength']='已有实践描述支持的技能包括'+'、'.join(tags['有实践'][:4])+'。'
         return dict(preview={k:result[k].strip() for k in fields},keyHash=fingerprint)
     except (OSError,KeyError,ValueError,TypeError):
-        return dict(problem='本机模型暂不可用。请检查 Ollama 是否运行并已安装本地文本模型。原评价保留。')
+        return dict(problem='所选模型暂不可用，请检查模型设置。原评价保留。')
 
 
 def store_brief(db,body,fingerprint):
@@ -185,6 +177,17 @@ def store_brief(db,body,fingerprint):
 
 def action(db,data):
     op=data['op']
+    if op.startswith('hold'):
+        import preferences
+        return preferences.hold(db,data)
+    if op.startswith('model'):
+        import model_router
+        return model_router.settings(db,data)
+    if op=='prefToggle':
+        import preferences
+        preferences.init(db)
+        db.execute("INSERT OR REPLACE INTO preference_rules VALUES(1,?,'')",(int(data['enabled'] is True),))
+        return {}
     if op.startswith('intent'):
         import intent
         return intent.action(db,data)

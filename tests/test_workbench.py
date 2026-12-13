@@ -21,6 +21,61 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_preference_rules_and_restore(self):
+        import preferences
+        jobs={str(i):dict(self.row,company=f'Example {i}',title='机械设计实习',days=5) for i in range(6)}
+        hidden={k:x for k,x in jobs.items() if k!='5'}
+        summary,risks,auto=preferences.evaluate(self.db,jobs,hidden,set())
+        self.assertEqual(summary['samples'],5)
+        self.assertIn('5',auto)
+        self.assertEqual(risks['5']['level'],'高')
+        self.assertFalse(preferences.evaluate(self.db,jobs,hidden,{'5'})[2])
+        preferences.remember(self.db,'5',jobs['5'],False)
+        self.assertFalse(preferences.evaluate(self.db,jobs,hidden,set())[2])
+        self.assertEqual(preferences.evaluate(self.db,jobs,hidden,set())[0]['samples'],5)
+
+    def test_mutually_exclusive_lists(self):
+        key=w.upsert(self.db,self.row)
+        self.db.commit()
+        def call(op,**extra):
+            return w.change(self.db,dict(action='portfolio',job=key,op=op,**extra))
+        call('intentAdd',item=self.row)
+        self.assertFalse(w.state(self.db)['jobs'])
+        call('holdAdd')
+        self.assertIn(key,w.state(self.db)['held'])
+        self.assertFalse(call('intentList')['rows'])
+        call('holdMove')
+        self.assertFalse(w.state(self.db)['held'])
+        self.assertEqual(call('intentList')['rows'][0]['job'],key)
+        call('intentRemove')
+        self.assertEqual(w.state(self.db)['jobs'][0]['id'],key)
+        call('holdAdd',item=self.row)
+        self.assertFalse(w.state(self.db)['jobs'])
+        call('holdRestore')
+        self.assertEqual(w.state(self.db)['preferences']['samples'],0)
+        self.assertEqual(w.state(self.db)['jobs'][0]['id'],key)
+
+    def test_model_config_boundaries(self):
+        import model_router as router
+        def save(provider,url,**extra):
+            return router.settings(self.db,dict(op='modelSave',provider=provider,model='demo',endpoint=url,**extra))
+        with patch.object(router,'models',return_value=[]):
+            self.assertIn('problem',save('api','https://example.invalid/v1'))
+            self.assertIn('problem',save('local','https://example.invalid/v1'))
+            self.assertIn('problem',save('api','http://example.invalid/v1',consent=True))
+            result=save('local','http://127.0.0.1:1234/v1',token='fictional-value')
+            self.assertTrue(result['hasToken'])
+            self.assertNotIn('fictional-value',str(result))
+            self.assertNotIn('fictional-value',str(router.config(self.db)))
+            with patch.object(router.http.client,'HTTPConnection') as client:
+                response=client.return_value.getresponse.return_value
+                response.status=200
+                response.read.return_value=w.json.dumps(dict(choices=[dict(message=dict(content='{"check":"ok"}'))]))
+                self.assertEqual(router.complete(self.db,'test',['check'])[1]['check'],'ok')
+                self.assertEqual(client.return_value.request.call_args.args[1],'/v1/chat/completions')
+            self.assertFalse(save('ollama','')['hasToken'])
+
+
     def test_intent_batch_and_revision(self):
         import intent
         def call(op, **data):

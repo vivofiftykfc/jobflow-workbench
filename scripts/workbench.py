@@ -3,6 +3,7 @@ import argparse
 import local_map
 import local_tools as local
 import portfolio
+import preferences
 import datetime as dt
 import hashlib
 import html
@@ -211,6 +212,7 @@ def change(db, data):
             db.execute("INSERT OR REPLACE INTO hidden_jobs SELECT id,company,title,url FROM jobs WHERE id=?",(key,))
         else:
             db.execute("DELETE FROM hidden_jobs WHERE id=?",(key,))
+        preferences.remember(db,key,dict(job),action=='hide')
         event(db,key,"排除岗位" if action=="hide" else "恢复岗位")
         return {}
     if action == "follow":
@@ -250,6 +252,15 @@ def state(db):
             stage={"applied":"已投递","offer":"录用","interview":"面试","talent_pool":"已进入人才库","rejected":"未通过"}[local.stage(a["status"])]
             if item["stage"] not in ("录用","已进入人才库","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
                 item["stage"]=stage
+    jobs={x['id']:x for x in out['jobs']}
+    protected={k for k,x in jobs.items() if x['stage'] not in ('待筛选','未通过') or x.get('platform')}
+    with db:
+        out['held']=preferences.held(db)
+        wanted=preferences.wanted(db)
+        out['preferences'],out['risks'],auto=preferences.evaluate(db,jobs,{k:jobs[k] for k in hidden if k in jobs},protected)
+    for key,reason in auto.items():
+        jobs[key].update(hidden=True,autoReason=reason)
+    out['jobs']=[x for x in out['jobs'] if x['id'] not in wanted and x['id'] not in out['held']]
     out["portfolio"]=portfolio.report(db,out["jobs"])
     return out
 

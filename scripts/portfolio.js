@@ -58,6 +58,7 @@ const jobRank=(()=>{
    tags.add(f.condition)
    if(!f.issues?.length&&days&&n&&!mismatch&&!f.verify?.some(v=>/日薪|出勤/.test(v)))tags.add('日薪与出勤符合')
    if(mismatch)tags.add('排班冲突')
+   if(D.risks?.[x.id])tags.add('排除风险 · '+(D.risks[x.id].protected?'保留':D.risks[x.id].level))
    if(x.area)tags.add('地区 · '+x.area)
    if(x.degree)tags.add('学历 · '+x.degree)
    for(const k of f.skills||[])tags.add('技能 · '+k)
@@ -205,7 +206,7 @@ const portfolioUI=(()=>{
    const v=preview||data.brief
    const rows=v?[['建议主投',v.focus],['你的优势',v.strength],['优先补强',v.next]].map(([label,text])=>'<p><b>'+label+'</b><span>'+esc(text)+'</span></p>').join(''):'<p style="display:block">'+(D.portfolio.practice.length?'根据已核对的实践和技能，生成三句求职建议。':'先核对一份包含技术实践的个人描述，即可生成求职建议。')+'</p>'
    const actions=preview?button('保留原样','discardBrief()')+button('采用新评价','acceptBrief()',true):D.portfolio.practice.length?button(v?'重新评价':'生成评价','refreshBrief()'):''
-   return '<section class="briefPanel" id="briefPanel"><div class="pbar"><h3>AI 精简评价'+(preview?' · 预览':'')+'</h3><div id="briefActions">'+actions+'</div></div>'+rows+'<small id="briefHint" role="status">'+(v?.stamp?esc(v.stamp.slice(0,10))+'　·　':'')+'刷新仅使用本机模型和技能标签。'+(preview?'采用后才会替换原评价。':'')+'</small></section>'
+   return '<section class="briefPanel" id="briefPanel"><div class="pbar"><h3>AI 精简评价'+(preview?' · 预览':'')+'</h3><div id="briefActions">'+actions+'</div></div>'+rows+'<small id="briefHint" role="status">'+(v?.stamp?esc(v.stamp.slice(0,10))+'　·　':'')+'刷新使用已选模型和技能标签。'+(preview?'采用后才会替换原评价。':'')+'</small></section>'
  }
  function discardBrief(){
    pendingBrief=null
@@ -213,14 +214,14 @@ const portfolioUI=(()=>{
  }
  async function refreshBrief(){
    const hint=el('briefHint'),btn=el('briefActions').querySelector('button')
-   btn.disabled=true;hint.textContent='本机模型正在分析技能，原评价已保留…'
+   btn.disabled=true;hint.textContent='所选模型正在分析技能，原评价已保留…'
    try{
      const r=await api('generateBrief')
      if(!hint.isConnected||!portfolioBox.open)return
      if(r.problem){hint.textContent=r.problem;return}
      pendingBrief=r
      el('briefPanel').outerHTML=briefPanel(r.preview)
-   }catch{hint.textContent='本机生成失败，原评价已保留。'}
+   }catch{hint.textContent='生成失败，原评价已保留。'}
    finally{btn.disabled=false}
  }
  async function acceptBrief(){
@@ -300,7 +301,7 @@ const portfolioUI=(()=>{
  function meta(x){
    const n=x.pay_min||x.pay
    const price=n?n+(x.pay_max&&x.pay_max!==n?'–'+x.pay_max:'')+' 元/天':'日薪待核'
-   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="ratingPair">'+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
+   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="ratingPair">'+preferenceUI.risk(x.id)+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
  }
  function brief(x){
    const jd=fit(x.id)?.brief
@@ -457,7 +458,7 @@ const intentUI=(()=>{
  @media(max-width:800px){#intentPage .itGrid{display:flex;flex-direction:column;height:auto}#intentPage .itLeft,#intentPage .itRight{overflow:visible;padding:12px}#intentPage .itRight{order:-1}}
  `
  document.head.append(style)
- let rows=[],timer,active='',version=0,seq=0,pendingEdit=false
+ let rows=[],timer,active='',version=0,seq=0,pendingEdit=false,provider='',model=''
  const current=()=>Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):D.jobs[selected]&&{...D.jobs[selected],id:selected}
  const has=id=>rows.some(r=>r.job===String(id))
  const busy=r=>['等待生成','生成中'].includes(r.status)
@@ -468,16 +469,17 @@ const intentUI=(()=>{
  }
  function updateButtons(){
   document.querySelectorAll('[data-intent-count]').forEach(el=>el.textContent=rows.length?' · '+rows.length:'')
+  if($('heldCount')&&D)$('heldCount').textContent=Object.keys(D.held||{}).length||''
   const b=$('intentToggle')
   if(b)b.textContent=has(selected)?'移出期望投递':'加入期望投递'
  }
- function button(){return '<button id="intentToggle" onclick="intentUI.toggle()">'+(has(selected)?'移出期望投递':'加入期望投递')+'</button>'}
- function entry(){return '<button onclick="intentUI.open()">期望投递<span data-intent-count></span></button>'}
+ function button(){return '<button onclick="holdUI.add()">暂缓岗位</button><button id="intentToggle"  onclick="intentUI.toggle()">'+(has(selected)?'移出期望投递':'加入期望投递')+'</button>'}
+ function entry(){return '<button onclick="intentUI.open()">期望投递<span data-intent-count></span></button><button onclick="holdUI.open()">暂缓岗位 <span id="heldCount"></span></button>'}
  function warn(e){if(box.open)$('itNotice').textContent=e.message;else alert(e.message)}
  async function sync(op='List',payload={}){
   clearTimeout(timer)
   const res=await request(op,payload)
-  rows=res.rows;updateButtons()
+  rows=res.rows;provider=res.provider;model=res.model;updateButtons()
   if(box.open&&!active)list()
   if(box.open&&active&&$('itNotice')){
    const r=rows.find(r=>r.job===active)
@@ -493,11 +495,14 @@ const intentUI=(()=>{
   if(!x)return
   try{
    if(has(x.id))await remove(x.id)
-   else await sync('Add',{job:x.id,item:{title:x.title,company:x.company,jd:x.jd,titleOnly:x.titleOnly}})
+   else {
+    await sync('Add',{job:x.id,item:{title:x.title,company:x.company,jd:x.jd,titleOnly:x.titleOnly}})
+    selected='';await reload()
+   }
   }catch(e){warn(e)}
  }
  async function remove(job){
-  if(confirm('从期望投递移出这条岗位？已生成的版本会在本机保留。'))await sync('Remove',{job})
+  await sync('Remove',{job});await reload()
  }
  function shell(){
   box.innerHTML='<div class="itBar" id="itHead"></div><div id="itNotice" role="status"></div><div id="itBody"></div>'
@@ -513,13 +518,21 @@ const intentUI=(()=>{
   const waiting=rows.filter(busy).length
   $('itHead').innerHTML='<div class="grow"><h2>期望投递 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待处理 '+waiting+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><button class="main" id="itBatch" '+(!n?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
   $('itBatch').onclick=async e=>{
+   if(provider==='api'&&!confirm('将向已配置的外部 API 发送生成所需的 JD 与简历片段。继续吗？'))return
    e.target.disabled=true
    try{await sync('Batch')}catch(err){warn(err);list()}
   }
-  $('itBody').innerHTML='<div class="itBar"><small>使用加入时的 JD、已确认的默认简历和项目证据，在本机逐份生成 PDF 和打招呼消息。跳过已有版本，不会发送或投递。</small></div>'+
+  $('itBody').innerHTML='<div class="itBar"><small>使用加入时的 JD、默认简历与项目证据。当前服务 · '+esc(({api:'外部 API',local:'本机兼容服务',ollama:'Ollama'})[provider]||'本机')+' / '+esc(model||'自动选择')+'。跳过已有版本，不会发送或投递。</small></div>'+
    (rows.map((r,i)=>'<div class="itRow"><div class="grow"><b>'+esc(r.company)+' · '+esc(r.title)+'</b><small>'+esc(r.error||'')+'</small></div><span class="itTag">'+esc(r.status)+'</span>'+
-    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>移出</button></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBody').querySelectorAll('[data-review]').forEach(el=>el.onclick=()=>{const r=rows[el.dataset.review];review(r.job,r.version).catch(warn)})
+  $('itBody').querySelectorAll('[data-hold]').forEach(el=>el.onclick=async()=>{
+   try{
+    const r=await localAPI({action:'portfolio',op:'holdAdd',job:rows[el.dataset.hold].job})
+    if(r.problem)throw Error(r.problem)
+    await reload();await sync()
+   }catch(e){warn(e)}
+  })
   $('itBody').querySelectorAll('[data-remove]').forEach(el=>el.onclick=()=>remove(rows[el.dataset.remove].job).catch(warn))
  }
  async function review(job,v){
@@ -563,6 +576,7 @@ const intentUI=(()=>{
   $('itRevise').onclick=async e=>{
    const note=$('itNote').value.trim()
    if(!note)return $('itNote').focus()
+   if(provider==='api'&&!confirm('将向已配置的外部 API 发送 JD、选中段落和修改意见。继续吗？'))return
    try{
     e.target.disabled=true
     await sync('Revise',{job,version,part:Number($('itPart').value),note})
@@ -573,5 +587,120 @@ const intentUI=(()=>{
  }
  box.onclose=()=>{seq++;active='';pendingEdit=false;box.innerHTML=''}
  sync().catch(()=>{})
- return {open,toggle,button,entry,updateButtons}
+ return {open,toggle,button,entry,updateButtons,sync}
+})()
+
+
+const preferenceUI=(()=>{
+ const esc=safeText
+ const modal=document.createElement('dialog')
+ modal.id='prefsPanel'
+ document.body.append(modal)
+ const style=document.createElement('style')
+ style.textContent=`
+ #prefsPanel{width:660px;max-width:94vw;max-height:88vh;border:1px solid #cbdad5;border-radius:8px;padding:20px;color:#17382f;line-height:1.65}
+ #prefsPanel::backdrop{background:#152c263f}
+ #prefsPanel h2{margin:0;font-size:20px}
+ #prefsPanel small{display:block;color:#526962;line-height:1.7;font-size:13px}
+ #prefsPanel .prefLine{padding:10px 0;border-top:1px solid #d6e2dc}
+ #prefsPanel input:not([type=checkbox]),#prefsPanel select{width:100%;margin:4px 0 12px;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #b6cdc4;border-radius:5px}
+ #prefsPanel input[type=checkbox]{width:auto;display:inline;margin:0 6px 0 0}
+ #prefsPanel [hidden]{display:none}
+ #prefsPanel .pbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+ .jobMeta .risk{color:#556964;border:1px solid #cddbd7;background:#f5f8f7;font-size:12px;padding:3px 6px;border-radius:5px}
+ .jobMeta .risk.high{color:#913c2c;background:#fff0ea;border-color:#eab5a3}
+ .jobMeta .risk.mid{color:#775413;background:#fff9e8;border-color:#e6d6ab}
+ `
+ document.head.append(style)
+ const api=(op,data={})=>localAPI({action:'portfolio',op,...data})
+ function show(title,html){
+  modal.innerHTML='<div class="pbar"><h2>'+title+'</h2><button id="prefClose">关闭</button></div>'+html
+  $('prefClose').onclick=()=>modal.close()
+  if(!modal.open)modal.showModal()
+ }
+ function risk(id){
+  const r=D.risks?.[id]
+  const level=r?.protected?'保留':r?.level||'待学'
+  const title=r?r.label+' · 排除 '+r.count+' 条，正向 '+r.positive+' 条'+(r.protected?' · 已保护':''):'同类手动排除记录不足两条'
+  return '<span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span>'
+ }
+ function open(){
+  const p=D.preferences
+  if(!p)return
+  show('排除偏好','<div class="pbar"><b>手动排除 '+p.samples+' 条 · 自动移出 '+p.automatic+' 条</b><button id="prefAuto">'+(p.enabled?'关闭自动排除':'开启自动排除')+'</button></div>'+
+   '<small>按手动排除记录学习，每次刷新重算。下方是相关性，无法确认你当时排除的原因。收藏、期望投递、投递和恢复记录优先保留。自动移出的岗位可以在排除记录中恢复。</small>'+
+   '<p>自动排除需要同时满足方向和具体条件、手动排除至少 5 条且来自 3 家企业、同类排除占比至少 80%，且没有正向反例。</p>'+
+   (p.rules.map(r=>'<div class="prefLine"><b>'+esc(r.label)+'</b>　'+(r.auto?'自动排除':'风险 · '+r.level)+'<small>已排除 '+r.count+' 条 · '+r.firms+' 家企业 · 正向反例 '+r.positive+' 条</small></div>').join('')||'手动排除同类岗位两次后开始显示规律。'))
+  $('prefAuto').onclick=async()=>{
+   await api('prefToggle',{enabled:!p.enabled})
+   await reload();open()
+  }
+ }
+ async function models(){
+  let cfg
+  try{cfg=await api('modelList')}catch{return alert('模型配置读取失败，请刷新工作台。')}
+  show('模型设置','<p>用于批量定制、局部修改、打招呼消息和个人 AI 精简评价。</p>'+
+   '<label>服务<select id="modelType"><option value="ollama">Ollama · 本机</option><option value="local">其他本机模型 · OpenAI 兼容</option><option value="api">外部 API · OpenAI 兼容</option></select></label>'+
+   '<label id="localNames">已安装的文本模型<select id="ollamaName"><option value="">自动选择</option>'+[...new Set([...cfg.available,...(cfg.provider==='ollama'&&cfg.model?[cfg.model]:[])])].map(n=>'<option>'+esc(n)+'</option>').join('')+'</select></label>'+
+   '<div id="modelCustom"><label>API 基础地址<input id="modelURL" type="url" autocomplete="off"></label><label>模型名称<input id="modelName" autocomplete="off"></label><label>密钥 · 仅本次服务运行期间有效<input id="modelKey" type="password" autocomplete="new-password" placeholder="'+(cfg.hasToken?'已配置，留空保持不变':'本地服务可留空')+'"></label><label><input id="modelForget" type="checkbox">清除已配置密钥</label></div>'+
+   '<p id="modelConsent" style="color:#8d420f"><label><input type="checkbox" id="modelAgree">我同意所选外部服务接收生成所需的岗位说明、简历片段、已确认项目证据、反馈或技能标签。内容可能含个人信息。原始附件、位置、聊天与数据库不会发送。</label></p>'+
+   '<small id="modelTip"></small><div class="pbar" style="margin-top:14px"><button id="modelTest">测试已保存的配置</button><button id="modelSave" class="main">保存模型设置</button></div><p id="modelResult" role="status"></p>')
+  const type=$('modelType')
+  type.value=cfg.provider
+  $('ollamaName').value=cfg.provider==='ollama'?cfg.model:''
+  $('modelURL').value=cfg.endpoint
+  $('modelName').value=cfg.provider==='ollama'?'':cfg.model
+  function display(){
+   const ollama=type.value==='ollama',remote=type.value==='api'
+   $('localNames').hidden=!ollama;$('modelCustom').hidden=ollama;$('modelConsent').hidden=!remote
+   $('modelURL').placeholder=remote?'https://api.example.invalid/v1':'http://127.0.0.1:1234/v1'
+   $('modelTip').textContent=ollama?'只调用本机已安装模型。':remote?'仅支持 HTTPS。重启工作台后需要重新填写密钥，不会自动切换服务。':'支持 LM Studio、llama.cpp 等本机兼容服务。请自行确认服务仅本机推理。'
+  }
+  type.onchange=()=>{$('modelURL').value='';$('modelKey').value='';$('modelAgree').checked=false;display()}
+  display()
+  async function run(save){
+   $('modelResult').textContent='处理中…'
+   try{
+    const r=await api(save?'modelSave':'modelTest',save?{provider:type.value,model:type.value==='ollama'?$('ollamaName').value:$('modelName').value,endpoint:$('modelURL').value,token:$('modelKey').value,forget:$('modelForget').checked,consent:$('modelAgree').checked}:{})
+    if(!r.problem&&save){$('modelKey').value='';$('modelForget').checked=false;$('modelKey').placeholder=r.hasToken?'已配置，留空保持不变':'未配置';await reload()}
+    $('modelResult').textContent=r.problem||r.message||'已保存，下一次生成生效。'
+   }catch{$('modelResult').textContent='操作失败，请核对模型配置。'}
+  }
+  $('modelTest').onclick=()=>run(false);$('modelSave').onclick=()=>run(true)
+ }
+ modal.onclose=()=>{modal.innerHTML=''}
+ return {risk,open,models}
+})()
+
+
+const holdUI=(()=>{
+ const esc=safeText
+ function open(){
+  const rows=Object.entries(D.held||{})
+  localDialog.style.width='min(810px,94vw)'
+  localDialog.addEventListener('close',()=>{localDialog.style.width=''},{once:true})
+  localShow('暂缓岗位 · '+rows.length,'<small>暂缓不计入排除。岗位信息为暂缓时的快照，请在投递前核实是否仍在招。</small>'+
+   (rows.map(([id,x],i)=>'<section style="padding:16px 0;border-bottom:1px solid #d6e4dd"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><p>'+esc(x.stamp)+'</p><details><summary>查看原始 JD</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.jd||'暂无原始描述')+'</p></details><div class="pbar" style="margin-top:10px"><button data-restore="'+i+'">恢复到候选</button><button class="main" data-move="'+i+'">转入期望投递</button></div></section>').join('')||'<p>还没有暂缓的岗位。</p>'))
+  for(const b of localDialog.querySelectorAll('[data-restore],[data-move]')){
+   b.onclick=async()=>{
+    const move=b.dataset.move!==undefined,job=rows[Number(b.dataset.move??b.dataset.restore)][0]
+    try{
+     await localAPI({action:'portfolio',op:move?'holdMove':'holdRestore',job})
+     await reload();await intentUI.sync()
+     if(!move&&!(Array.isArray(D.jobs)?D.jobs.some(x=>x.id===job):D.jobs[job]))alert('来源已不在当前候选库，请核实岗位是否仍在招。')
+     open()
+    }catch{alert('操作未完成，请刷新后重试。')}
+   }
+  }
+ }
+ async function add(){
+  const job=selected,x=Array.isArray(D.jobs)?D.jobs.find(r=>r.id===job):D.jobs[job]
+  if(!x)return
+  try{
+   const r=await localAPI({action:'portfolio',op:'holdAdd',job,item:{company:x.company,title:x.title,jd:x.jd,url:x.url,titleOnly:x.titleOnly}})
+   if(r.problem)return alert(r.problem)
+   selected='';await reload();await intentUI.sync()
+  }catch{alert('暂缓未完成，请刷新后重试。')}
+ }
+ return {open,add}
 })()
