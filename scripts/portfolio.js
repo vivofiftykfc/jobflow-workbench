@@ -634,7 +634,7 @@ const intentUI=(()=>{
  #nativeLines{overflow:auto;max-height:58vh}
  #intentPage #itNative{width:auto;display:inline-block}
  @media(max-width:760px){#intentPage .nativeView{grid-template-columns:1fr}}
- #itRedo{margin-left:auto}#itClear,#itStop{color:#953e29;border-color:#dabcb2}
+ #itRedo{margin-left:auto}#itClear,#itStop,#intentPage [data-exclude]{color:#953e29;border-color:#dabcb2}
  #intentPage [hidden]{display:none!important}
  #intentPage .itSetup .itActions select{max-width:min(290px,70vw)}
  #intentPage #itVersion{max-width:290px}
@@ -853,7 +853,7 @@ const intentUI=(()=>{
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
    (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
-    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-exclude="'+i+'" '+(busy(r)?'disabled':'')+'>转为排除</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
   const updateMode=()=>{
@@ -894,6 +894,24 @@ const intentUI=(()=>{
     if(r.problem)throw Error(r.problem)
     await reload();await sync()
    }catch(e){warn(e)}
+  })
+  $('itBody').querySelectorAll('[data-exclude]').forEach(el=>{
+   const row=rows[el.dataset.exclude]
+   el.onclick=async()=>{
+    if(!confirm('将「'+row.company+' · '+row.title+'」移至排除记录？已有简历会保留，可从排除记录恢复到候选。'))return
+    el.disabled=true
+    const top=$('itBody').scrollTop
+    try{
+     const result=await request('Exclude',{job:row.job})
+     if(!result.excluded)throw Error('请打开新版工作台后重试。')
+     await sync()
+     if(visible()&&!active){
+      $('itBody').scrollTop=top
+      $('itNotice').textContent='已移至排除记录 · '+row.company+' · '+row.title
+     }
+     await reload()
+    }catch(e){el.disabled=false;warn(e)}
+   }
   })
   $('itBody').querySelectorAll('[data-remove]').forEach(el=>el.onclick=()=>remove(rows[el.dataset.remove].job).catch(warn))
  }

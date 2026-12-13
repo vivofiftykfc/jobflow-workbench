@@ -175,6 +175,22 @@ class WorkbenchTests(unittest.TestCase):
         self.assertFalse(preferences.evaluate(self.db,jobs,hidden,set())[2])
         self.assertEqual(preferences.evaluate(self.db,jobs,hidden,set())[0]['samples'],5)
 
+    def test_exclude_from_intent(self):
+        key=w.upsert(self.db,self.row)
+        def call(op,**extra):
+            return w.change(self.db,dict(action='portfolio',job=key,op=op,**extra))
+        call('intentAdd',item=self.row)
+        self.db.execute("UPDATE intent_jobs SET status='生成中' WHERE job=?",(key,))
+        self.assertIn('problem',call('intentExclude'))
+        self.db.execute("UPDATE intent_jobs SET status='待审核' WHERE job=?",(key,))
+        self.db.execute("INSERT INTO intent_versions(id,job) VALUES(1,?)",(key,))
+        self.assertTrue(call('intentExclude')['excluded'])
+        self.assertFalse(call('intentList')['rows'])
+        self.assertEqual(self.db.execute('SELECT decision FROM preference_events WHERE job=?',(key,)).fetchone()[0],'hide')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM intent_versions WHERE job=?',(key,)).fetchone()[0],1)
+        w.change(self.db,dict(action='restore',id=key))
+        self.assertEqual(w.state(self.db)['jobs'][0]['id'],key)
+
     def test_mutually_exclusive_lists(self):
         key=w.upsert(self.db,self.row)
         self.db.commit()

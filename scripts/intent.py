@@ -416,6 +416,26 @@ def action(db,d):
     init(db)
     path=db.execute('PRAGMA database_list').fetchone()[2]
     op,key=d['op'],str(d.get('job',''))
+    if op=='intentExclude':
+        import preferences
+        with _lock, db:
+            changed=db.execute('''UPDATE intent_jobs SET active=0 WHERE job=? AND active=1
+                                  AND status NOT IN ('等待生成','生成中')''',(key,))
+            if not changed.rowcount:
+                return dict(problem='该岗位正在生成或已移出，请刷新清单。')
+            if job_catalog:
+                source=job_catalog().get(key)
+            else:
+                src=db.execute('SELECT * FROM jobs WHERE id=?',(key,)).fetchone()
+                source=dict(src) if src else None
+            if not source:
+                db.rollback()
+                return dict(problem='找不到原岗位，已保留在期望投递。')
+            target='listings.hidden_jobs' if job_catalog else 'main.hidden_jobs'
+            db.execute('INSERT OR REPLACE INTO '+target+' (id,company,title,url) VALUES(?,?,?,?)',
+                       (key,source['company'],source['title'],source.get('url','')))
+            preferences.remember(db,key,source,True)
+        return dict(excluded=True)
     if op=='intentSource':
         try:
             layout,blocks=resume_layout.native(db,int(d['layout']))
