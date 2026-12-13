@@ -8,6 +8,8 @@
 !/scripts/workbench.py
 !/scripts/index.html
 !/scripts/local.js
+!/scripts/portfolio.py
+!/scripts/portfolio.js
 !/scripts/local_tools.py
 !/references/
 !/references/workflow.md
@@ -19,3 +21,4 @@
 !/docs/images/overview.png
 !/docs/images/follow.png
 !/docs/images/versions.png
+!/docs/images/portfolio.png

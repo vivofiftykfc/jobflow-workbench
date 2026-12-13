@@ -40,6 +40,56 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(w.local.stage("初筛 · 待定"),"applied")
         self.assertEqual(w.local.stage("不合适"),"rejected")
 
+    def test_portfolio_confirmation_and_removal(self):
+        def call(op,**args):
+            return w.change(self.db,dict(action="portfolio",op=op,**args))
+        key=w.upsert(self.db,dict(self.row,title="后端开发",jd="要求掌握 Python 和 SQL。Docker 优先。"))
+        text="用 Python 实现了批处理，实测 8 ms。熟悉 SQL。未使用 Docker。"
+        item=call("add",kind="个人描述",name="sample",text=text)["id"]
+        def fit():return w.state(self.db)["portfolio"]["fits"][key]
+        self.assertEqual(fit()["label"],"待补资料")
+        call("review",key=item,notes=text,confirmed=True)
+        self.assertEqual(fit()["hit"],["Python"])
+        self.assertEqual(fit()["thin"],["SQL"])
+        self.assertEqual(fit()["bonus"],["Docker"])
+        self.assertEqual(fit()["refs"][0]["id"],item)
+        self.assertTrue(w.state(self.db)["portfolio"]["practice"][0]["measured"])
+        call("delete",key=item)
+        self.assertFalse(fit()["refs"])
+
+    def test_source_files(self):
+        import io, zipfile, base64
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr("src/main.py","print(42)")
+            z.writestr("../escape.py","excluded")
+            z.writestr("secret.txt","excluded")
+        payload=base64.b64encode(buf.getvalue()).decode()
+        row=dict(action="portfolio",op="add",kind="源代码",name="sample",filename="code.zip",file=payload)
+        key=w.change(self.db,row)["id"]
+        self.assertTrue(w.change(self.db,row)["duplicate"])
+        result=w.portfolio.action(self.db,dict(op="read",key=key))
+        self.assertIn("print(42)",result["original"])
+        self.assertNotIn("excluded",result["original"])
+        self.assertFalse(result["confirmed"])
+        self.assertEqual(w.portfolio.action(self.db,dict(op="file",key=key))["content"],payload)
+        with self.assertRaises(ValueError):
+            w.change(self.db,dict(row,url="http://localhost/"))
+
+    def test_estimates_and_constraints(self):
+        p=w.portfolio
+        v=p.action(self.db,dict(op="add",kind="原始简历",name="Demo",text="demo"))
+        p.action(self.db,dict(op="review",key=v["id"],notes="使用 Python 完成开发。",confirmed=True))
+        jobs=[dict(self.row,id=str(i),title="数据分析",jd="熟悉 Python 或 Java。每周4天。",pay=100+i*10) for i in range(5)]
+        self.assertIsNone(p.report(self.db,jobs[:2])["salary"]["p50"])
+        result=p.report(self.db,jobs)
+        self.assertEqual(result["salary"]["p50"],120)
+        self.assertEqual(result["salary"]["band"],[110,130])
+        p.action(self.db,dict(op="settings",days=2))
+        result=p.report(self.db,jobs)
+        self.assertEqual(result["fits"]["0"]["label"],"条件冲突")
+        self.assertFalse(result["salary"]["n"])
+
     def test_new_database(self):
         for key in ("jobs","feeds","versions","events"):
             self.assertFalse(w.state(self.db)[key])

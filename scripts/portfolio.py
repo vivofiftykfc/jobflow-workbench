@@ -1,0 +1,290 @@
+"""Evidence vault. No network, external commands, macros, or archive extraction."""
+import base64
+from collections import Counter, defaultdict
+import datetime as dt
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+from statistics import median, quantiles
+from urllib.parse import urlsplit
+import zipfile
+
+KINDS = ('原始简历','个人描述','项目材料','网站介绍','证书与证明','源代码')
+TEXT = set('txt md rst csv json py js jsx ts tsx c cc cpp h hpp cu java go rs sql m v sv vhd kt swift sh cs vue html css yaml yml ipynb r ino toml xml tex'.split())
+LIMIT = 12*1024*1024
+CAP = 100000
+LEVELS = ('','专科','本科','硕士','博士')
+SKILLS = {
+ 'Python':'python|pybind11','C++':r'c\+\+|cpp','C语言':r'c语言|单片机C|(?<![-a-z0-9])c(?!\+|#|[-a-z0-9])',
+ 'Java':'java','Go':'golang|go语言|go','Rust':'rust','SQL':'sql|mysql|postgresql|sqlite',
+ 'Linux':'linux|ubuntu','Git':'git','Docker':'docker','Kubernetes':'k8s|kubernetes',
+ '后端接口':'fastapi|flask|django|spring boot|restful|后端接口|接口开发',
+ '数据分析':'pandas|数据分析|numpy','Excel':'excel','统计分析':'统计分析|统计学|假设检验',
+ '机器学习':'机器学习|machine learning|sklearn|scikit-learn','深度学习':'深度学习|deep learning|pytorch|tensorflow',
+ 'PyTorch':'pytorch|torch','计算机视觉':'计算机视觉|图像处理|opencv|目标检测|图像识别|视觉算法',
+ '大模型':'大模型|llms?|大语言模型|语言模型|transformers?','RAG':'rag|检索增强','智能体':'智能体|agents?',
+ '模型部署':'模型部署|推理部署|模型量化|tensorrt|onnx|推理优化','CUDA':'cuda',
+ '测试':'测试用例|软件测试|测试开发|单元测试|自动化测试|pytest','自动化测试':'pytest|selenium|自动化测试|测试自动化|playwright',
+ '嵌入式':'嵌入式|单片机|mcu|stm32|esp32|embedded','实时系统':'freertos|rtos|实时操作系统',
+ '驱动开发':'驱动开发|bsp|设备驱动','通信总线':'uart|spi|i2c|can总线|串口',
+ '电路设计':'pcb|原理图|电路设计|模电|数电','FPGA':'fpga|verilog|vhdl','信号处理':'信号处理|dsp|滤波器',
+ 'MATLAB':'matlab|simulink','机器人':'机器人|ros2?|slam','网络':'tcp/ip|网络协议|socket|计算机网络',
+ 'JavaScript':'javascript|typescript|js|前端开发','Vue':'vue','React':'react',
+ '产品设计':'需求分析|产品设计|原型设计|产品经理|axure|prd','用户研究':'用户研究|用户调研|用户访谈',
+ '运营':'内容运营|用户运营|社群运营|活动运营','设计工具':'figma|photoshop|sketch',
+ '英语':'英语|英文|english','算法基础':'数据结构|算法基础|算法设计','通信原理':'通信原理|无线通信|射频',
+}
+PATTERNS={k:re.compile(r'(?<![A-Za-z0-9_])(?:'+v+r')(?![A-Za-z0-9_])',re.I) for k,v in SKILLS.items()}
+ROLES = {
+ '嵌入式与固件':('嵌入式|固件|驱动|单片机|embedded|firmware','嵌入式 C语言 通信总线 Linux 驱动开发 实时系统'),
+ '硬件与通信':('硬件|芯片|电路|通信|fpga|射频|hardware','电路设计 FPGA 信号处理 MATLAB 通信原理'),
+ '视觉与机器人':('视觉|图像|机器人|感知|robot','计算机视觉 机器人 C++ PyTorch 模型部署'),
+ '算法与 AI 应用':('人工智能|算法|模型|智能体|机器学习|agent|\\bai\\b','Python 机器学习 深度学习 大模型 RAG 智能体 模型部署'),
+ '测试与质量':('测试|质量|test|qa\\b','测试 自动化测试 Python Linux SQL'),
+ '前端工程':('前端|web开发|frontend','JavaScript React Vue Git'),
+ '后端与平台':('后端|服务端|后台|平台开发|backend|软件开发|软件工程','Java Go Python SQL 后端接口 Linux'),
+ '数据分析':('数据|分析师|analytics','数据分析 SQL Python 统计分析 Excel'),
+ '产品与运营':('产品|运营|用户研究','产品设计 用户研究 数据分析 运营 设计工具'),
+}
+def init(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS evidence(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,name TEXT,url TEXT,filename TEXT,
+      digest TEXT,raw BLOB,original TEXT,notes TEXT,confirmed INTEGER,stamp TEXT);
+    CREATE TABLE IF NOT EXISTS fit_settings(id INTEGER PRIMARY KEY,body TEXT);
+    CREATE TABLE IF NOT EXISTS fit_drafts(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT,label TEXT,body TEXT,refs TEXT,stamp TEXT);
+    """)
+
+
+def extract(filename,data):
+    ext=Path(filename).suffix.lower().lstrip('.')
+    stream=BytesIO(data)
+    if ext in TEXT:
+        for enc in ('utf-8-sig','gb18030'):
+            try:return data[:400000].decode(enc)[:CAP]
+            except UnicodeError:pass
+    if ext=='pdf':
+        from pypdf import PdfReader
+        pdf=PdfReader(stream)
+        out=''
+        for page in list(pdf.pages)[:40]:
+            out+=(page.extract_text() or '')+'\n'
+            if len(out)>CAP:break
+        return out[:CAP]
+    if ext in ('docx','pptx','zip'):
+        with zipfile.ZipFile(stream) as z:
+            files=z.infolist()
+            if len(files)>2500 or sum(e.file_size for e in files)>60*1024*1024:
+                return ''
+            out=[]
+            for e in files:
+                if ext=='zip':
+                    if e.file_size>512000 or Path(e.filename).suffix.lower()[1:] not in TEXT:continue
+                    if re.search(r'(^|/)(\.|node_modules/|vendor/|dist/|build/)|secret|credential|password|private.key',e.filename,re.I):continue
+                    out.append(e.filename+'\n'+extract(e.filename,z.read(e)))
+                elif re.fullmatch(r'word/document.xml|ppt/slides/slide\d+.xml',e.filename):
+                    from xml.etree import ElementTree
+                    buf=z.read(e)
+                    if b'<!' in buf:continue
+                    root=ElementTree.fromstring(buf)
+                    out.extend(''.join(q.text or '' for q in x.iter() if q.tag.endswith('}t')) for x in root.iter() if x.tag.endswith('}p'))
+                if sum(map(len,out))>=CAP:break
+            return '\n'.join(out)[:CAP]
+    return ''
+
+
+def skills(text):
+    return {k for k,p in PATTERNS.items() if p.search(text)}
+
+
+def settings(db):
+    row=db.execute('SELECT body FROM fit_settings WHERE id=1').fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def action(db,data):
+    op=data['op']
+    key=int(data.get('key') or 0)
+    now=dt.datetime.now().isoformat(timespec='seconds')
+    if op=='list':
+        return dict(items=[dict(r) for r in db.execute('SELECT id,kind,name,url,filename,confirmed,stamp,length(original) AS size FROM evidence ORDER BY stamp DESC,id DESC')],
+                    settings=settings(db),drafts=[dict(r) for r in db.execute('SELECT id,job,label,stamp FROM fit_drafts ORDER BY id DESC')])
+    if op=='settings':
+        cfg={k:int(data[k]) if data.get(k) else None for k in ('days','months','pay','year','base')}
+        for k,m in [('days',7),('months',36),('pay',10000),('year',2100)]:
+            if cfg[k] is not None and not 1<=cfg[k]<=m:raise ValueError()
+        cfg['degree']=data.get('degree','')
+        if cfg['degree'] not in LEVELS:raise ValueError()
+        db.execute('INSERT OR REPLACE INTO fit_settings VALUES(1,?)',(json.dumps(cfg),))
+    elif op=='add':
+        kind=data['kind']
+        name=data['name'].strip()[:140]
+        url=data.get('url','').strip()[:1500]
+        if url:
+            u=urlsplit(url)
+            if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError()
+        raw=base64.b64decode(data.get('file',''),validate=True)
+        fn=Path(data.get('filename','')).name[:200]
+        txt=data.get('text','').strip()
+        if kind not in KINDS or not name or len(raw)>LIMIT or len(txt)>CAP or not (raw or txt or url):raise ValueError()
+        digest=hashlib.sha256(raw).hexdigest() if raw else ''
+        if digest:
+            found=db.execute('SELECT id FROM evidence WHERE digest=?',(digest,)).fetchone()
+            if found:return dict(id=found[0],duplicate=True)
+        try:original=extract(fn,raw) if raw else txt
+        except Exception:original=''
+        if raw and txt:original=(txt+'\n\n'+original)[:CAP]
+        cur=db.execute('INSERT INTO evidence(kind,name,url,filename,digest,raw,original,notes,confirmed,stamp) VALUES(?,?,?,?,?,?,?,?,0,?)',
+            (kind,name,url,fn,digest,raw,original,txt,now))
+        return dict(id=cur.lastrowid)
+    elif op=='read':
+        row=db.execute('SELECT id,kind,name,url,filename,original,notes,confirmed,stamp FROM evidence WHERE id=?',(key,)).fetchone()
+        return dict(row)
+    elif op=='file':
+        row=db.execute('SELECT raw,filename FROM evidence WHERE id=?',(key,)).fetchone()
+        return dict(content=base64.b64encode(row[0]).decode(),filename=row[1])
+    elif op=='review':
+        notes=data['notes'].strip()
+        if (data['confirmed'] and not notes) or len(notes)>CAP:raise ValueError()
+        db.execute('UPDATE evidence SET notes=?,confirmed=?,stamp=? WHERE id=?',(notes,int(data['confirmed'] is True),now,key))
+    elif op=='delete':
+        db.execute('DELETE FROM evidence WHERE id=?',(key,))
+    elif op=='draft':
+        if not data['body'].strip() or len(data['body'])>180000:raise ValueError()
+        db.execute('INSERT INTO fit_drafts(job,label,body,refs,stamp) VALUES(?,?,?,?,?)',
+                   (data['job'][:90],data['label'][:280],data['body'],data['refs'][:6000],now))
+    elif op=='getDraft':
+        return dict(db.execute('SELECT * FROM fit_drafts WHERE id=?',(key,)).fetchone())
+    elif op=='removeDraft':
+        db.execute('DELETE FROM fit_drafts WHERE id=?',(key,))
+    else:raise ValueError()
+    return dict(ok=True)
+
+def constraints(x,cfg):
+    text=x.get('jd') or ''
+    issues=[]
+    verify=[]
+    def check(key,value,label,unit):
+        if value:
+            if not cfg.get(key):verify.append(f'补充可用{label}，岗位要求 {value}{unit}')
+            elif cfg[key]<value:issues.append(f'要求 {value}{unit}，可提供 {cfg[key]}{unit}')
+        else:verify.append('向招聘方确认'+label)
+    days=x.get('days') or x.get('days_header')
+    if x.get('days') and x.get('days_header') and x['days']!=x['days_header']:
+        verify.append('出勤要求有冲突，请核对原文')
+    m=re.search(r'(?:每周|一周|周到岗)[^\n。；]{0,10}?([1-7一二三四五六七])\s*天',text)
+    if not days and m:days=int(m[1]) if m[1].isdigit() else '一二三四五六七'.index(m[1])+1
+    check('days',days,'每周出勤',' 天/周')
+    m=re.search(r'(?:实习|在岗|到岗)[^\n。；]{0,10}?(?<!\d)(\d{1,2})\s*个?月',text)
+    check('months',int(m[1]) if m else None,'实习时长',' 个月')
+    need=x.get('degree','') or ''
+    m=re.search(r'(本科|硕士|博士|研究生)(?:生)?(?:及以上|以上|起步|起招)',text)
+    if m and not re.search('本科|大专',need):need=m[1]
+    level=next((k for k in LEVELS[1:] if k in need.replace('研究生','硕士')),None)
+    if level and not cfg.get('degree'):verify.append('补充在读学历，岗位标注'+level)
+    elif level and LEVELS.index(level)>LEVELS.index(cfg['degree']):issues.append('学历需核实，岗位标注'+level+'，当前'+cfg['degree'])
+    years=set(re.findall(r'(20\d\d)\s*届',text+' '+x['title']))
+    if years and str(cfg.get('year')) not in years:
+        verify.append('核对毕业届别，原文提到'+'、'.join(sorted(years))+'届')
+    pay=x.get('pay_min') or x.get('pay')
+    if not pay:verify.append('日薪未披露，确认税前日薪和补贴')
+    elif cfg.get('pay') and pay<cfg['pay']:
+        if x.get('pay_max') and x['pay_max']<cfg['pay']:issues.append('日薪上限低于期望')
+        else:verify.append('日薪起点低于期望，确认实际报价')
+    return issues,verify
+
+
+def salary(rows):
+    values=[x.get('pay_min') or x.get('pay') for x in rows]
+    values=[v for v in values if v and v>0]
+    band=None
+    if len(values)>=5:
+        q=quantiles(values,n=4,method='inclusive')
+        band=[round(q[0]),round(q[2])]
+    return dict(total=len(rows),n=len(values),band=band,p50=round(median(values),1) if len(values)>=3 else None)
+
+
+def report(db,rows):
+    cfg=settings(db)
+    docs=[dict(x) for x in db.execute("SELECT id,name,kind,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC")]
+    proof=defaultdict(list)
+    counts=defaultdict(set)
+    measured=set()
+    weak=set()
+    for doc in docs:
+        for line in re.split(r'[\n。；]+',doc['notes']):
+            line=line.strip(' •-\t')
+            if not line or re.search('未使用|不了解|不熟悉|没用过|计划学习|希望学习|尚未|正在学习|无经验|不会|待学习|不掌握|未掌握|从未',line):continue
+            practice=re.search(r'实现|开发|负责|设计|优化|搭建|部署|维护|验证|排查|调试|完成|编写|构建|测试了|制作|改进|训练|复现|集成|分析了|built|designed|implemented|developed|deployed|improved',line,re.I)
+            for k in skills(line):
+                if not practice:
+                    weak.add(k)
+                    continue
+                counts[k].add(doc['id'])
+                if re.search(r'测试集|基准测试|验收|对照实验|实测|复测|benchmark|\d+(?:\.\d+)?\s*(?:%|％|ms|fps|秒|毫秒|次|条|个样本|台设备)',line,re.I):
+                    measured.add(k)
+                if len(proof[k])<8:
+                    proof[k].append(dict(id=doc['id'],name=doc['name'],line=line[:300]))
+    weak-=proof.keys()
+    have=set(proof)
+    def evidence(k):return len(counts[k])
+    roles={k:[] for k in ROLES}
+    suitable=[]
+    fits={}
+    for x in rows:
+        if x.get('hidden'):continue
+        text=x.get('jd') or ''
+        role=next((k for k,(rx,_) in ROLES.items() if re.search(rx,x['title'],re.I)),'其他方向')
+        must=set()
+        extra=set()
+        choices=[]
+        requirements={}
+        for part in re.split(r'[\n；。]+',text[:20000]):
+            keys=skills(part)
+            if not keys:continue
+            for k in keys:requirements.setdefault(k,part.strip()[:180])
+            if re.search('优先|加分|preferred|nice to have',part,re.I) and not re.search('必须|要求|熟练掌握|必备',part):extra.update(keys)
+            else:
+                if len(keys)>1 and re.search(r'任一|至少一|其中一|任选|或|\bor\b',part,re.I):
+                    choices.append(' / '.join(sorted(keys)))
+                    preferred=sorted(keys,key=lambda k:(k not in have,k not in weak,k))[0]
+                    keys={preferred}
+                must.update(keys)
+        extra-=must
+        required=must or extra
+        good=sorted(required&have)
+        missing=sorted(required-have-weak)
+        thin=sorted(required&weak)
+        issues,verify=constraints(x,cfg)
+        ratio=len(good)/len(required) if required else 0
+        label=('条件冲突' if issues else '待补资料' if not docs else '需核对 JD' if not must or x.get('titleOnly')
+               else '优先了解' if ratio>=.6 else '部分匹配' if good else '证据不足')
+        if label=='优先了解':
+            suitable.append(x)
+            if role in roles:roles[role].append(x)
+        ranked={}
+        for k in sorted((must|extra)&have):
+            for ev in proof[k]:
+                ref=(ev['id'],ev['line'])
+                ranked.setdefault(ref,dict(ev,keys=[],weight=0))
+                ranked[ref]['keys'].append(k)
+                ranked[ref]['weight']+=2 if k in must else 1
+        refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
+        clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
+        fits[x['id']]=dict(clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+                          hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
+                          choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
+    routes=[]
+    for role,(_,keylist) in ROLES.items():
+        keys=set(keylist.split())
+        if not keys & (have|weak):continue
+        routes.append(dict(name=role,hit=sorted(keys&have),weak=sorted(keys&weak),gaps=sorted(keys-have-weak),
+                           examples=[dict(id=x['id'],label=x['company']+' · '+x['title']) for x in roles[role][:4]],
+                           salary=salary(roles[role])))
+    routes.sort(key=lambda x:(-len(x['hit']),-x['salary']['total'],-len(x['weak'])))
+    return dict(fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
+                practice=[dict(skill=k,n=evidence(k),measured=k in measured,source=proof[k][0]) for k in sorted(have,key=lambda k:(-evidence(k),k))],
+                mentions=sorted(weak))

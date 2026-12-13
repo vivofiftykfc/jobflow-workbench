@@ -1,6 +1,7 @@
 """Local job discovery and application ledger. Python 3.10+, standard library."""
 import argparse
 import local_tools as local
+import portfolio
 import datetime as dt
 import hashlib
 import html
@@ -50,6 +51,7 @@ def connect():
     CREATE TABLE IF NOT EXISTS feeds(kind TEXT, slug TEXT, PRIMARY KEY(kind,slug));
     """)
     local.init(db)
+    portfolio.init(db)
     return db
 
 
@@ -180,6 +182,8 @@ def refresh(db, kind, slug):
 
 def change(db, data):
     action = data["action"]
+    if action=="portfolio":
+        return portfolio.action(db,data)
     if action in ("start","stop","info","chat","metro"):
         return local.action(db,data)
     if action == "import":
@@ -245,6 +249,7 @@ def state(db):
             stage={"applied":"已投递","offer":"录用","interview":"面试","rejected":"未通过"}[local.stage(a["status"])]
             if item["stage"] not in ("录用","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
                 item["stage"]=stage
+    out["portfolio"]=portfolio.report(db,out["jobs"])
     return out
 
 
@@ -269,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.host:
             return self.send({},403)
         if self.path == "/":
-            return self.send(Path(__file__).with_name("index.html").read_bytes().replace(b"/*LOCAL*/",Path(__file__).with_name("local.js").read_bytes()).replace(b"__TOKEN__",TOKEN.encode()))
+            return self.send(Path(__file__).with_name("index.html").read_bytes().replace(b"/*LOCAL*/",Path(__file__).with_name("local.js").read_bytes()).replace(b"/*PORTFOLIO*/",Path(__file__).with_name("portfolio.js").read_bytes()).replace(b"__TOKEN__",TOKEN.encode()))
         if self.path == "/state" and self.headers.get("X-Jobflow") == TOKEN:
             return self.send(state(self.server.db))
         self.send({},404)
@@ -281,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({},403)
         try:
             n = int(self.headers.get("Content-Length","0"))
-            if not 0 < n < 4000000:
+            if not 0 < n < 19000000:
                 raise ValueError("请求大小无效")
             with self.server.db as db:
                 result = change(db, json.loads(self.rfile.read(n)))
