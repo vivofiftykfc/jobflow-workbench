@@ -57,6 +57,17 @@ class WorkbenchTests(unittest.TestCase):
         call("delete",key=item)
         self.assertFalse(fit()["refs"])
 
+    def test_talent_pool_progress(self):
+        key=w.upsert(self.db,self.row)
+        w.change(self.db,dict(action="follow",id=key,stage="已进入人才库",note="example"))
+        w.local.save(self.db,[("inn_example","Example","Demo","被查看")])
+        record=w.state(self.db)["jobs"][0]
+        self.assertEqual(record["stage"],"已进入人才库")
+        self.assertEqual(record["note"],"example")
+        self.assertEqual(w.local.stage("已进入人才库"),"talent_pool")
+        self.assertEqual(w.local.stage("不合适"),"rejected")
+        self.assertEqual(w.local.stage("投递成功"),"applied")
+
     def test_source_files(self):
         import io, zipfile, base64
         buf=io.BytesIO()

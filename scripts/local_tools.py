@@ -46,6 +46,8 @@ def snapshot(db):
 
 
 def stage(text):
+    if re.search('已(?:进入|加入|纳入|转入|入选)(?:公司)?人才库|已入人才库',text):
+        return 'talent_pool'
     if re.search('不合适|不匹配|未通过|不通过|不符合|婉拒|淘汰',text):
         return 'rejected'
     if text.startswith('录用') or re.search('已录用|已入职|已发offer',text,re.I):

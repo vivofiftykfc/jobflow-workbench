@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGES = ("待筛选", "收藏", "准备中", "已投递", "面试", "录用", "未通过", "暂缓")
+STAGES = ("待筛选", "收藏", "准备中", "已投递", "面试", "录用", "已进入人才库", "未通过", "暂缓")
 WORKDAY = {"nvidia":"nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
            "kla":"kla.wd1.myworkdayjobs.com/Search",
            "microchip":"microchiphr.wd5.myworkdayjobs.com/External",
@@ -246,8 +246,8 @@ def state(db):
                    (x["company"],x["title"])==(a["company"],a["title"])),None)
         if item:
             item["platform"]=a["status"]
-            stage={"applied":"已投递","offer":"录用","interview":"面试","rejected":"未通过"}[local.stage(a["status"])]
-            if item["stage"] not in ("录用","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
+            stage={"applied":"已投递","offer":"录用","interview":"面试","talent_pool":"已进入人才库","rejected":"未通过"}[local.stage(a["status"])]
+            if item["stage"] not in ("录用","已进入人才库","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
                 item["stage"]=stage
     out["portfolio"]=portfolio.report(db,out["jobs"])
     return out
