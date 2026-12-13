@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" role="img" aria-labelledby="name description">
+<title id="name">工作台架构</title>
+<desc id="description">浏览器连接本机 Python 服务，业务数据写入 SQLite。职位来源、联网检索和外部模型按需访问。</desc>
+<defs><marker id="leaf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#11745c"/></marker><marker id="sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#316485"/></marker><marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#a3641a"/></marker></defs>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="1118" height="558" rx="16" fill="#f7faf8" stroke="#d4e3dc" stroke-width="1.5" />
+<rect x="32" y="26" width="48" height="36" rx="7" fill="#103f36" stroke="none" stroke-width="1.5" />
+<text x="56" y="51" text-anchor="middle" font-size="20" fill="#c6ebd7" font-weight="700">01</text>
+<text x="98" y="53" text-anchor="start" font-size="28" fill="#103f36" font-weight="700">工作台架构</text>
+<text x="1084" y="50" text-anchor="end" font-size="16" fill="#53796b" font-weight="700">JOBFLOW   /   WORKBENCH</text>
+<path d="M42 90H1078Q1090 90 1090 102V333Q1090 345 1078 345H750Q738 345 738 357V533Q738 545 726 545H394Q382 545 382 533V357Q382 345 370 345H42Q30 345 30 333V102Q30 90 42 90Z" fill="#eff6f1" stroke="#cadfd3" stroke-width="1.5"/>
+<text x="52" y="125" text-anchor="start" font-size="20" fill="#11745c" font-weight="700">本机</text>
+<text x="1068" y="125" text-anchor="end" font-size="18" fill="#45615a" font-weight="400">服务只监听 127.0.0.1</text>
+<rect x="52" y="151" width="265" height="130" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="184.5" y="196" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">浏览器</text>
+<text x="184.5" y="226" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">筛选、排序、审核 PDF</text>
+<text x="184.5" y="253" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">位置与主观评分留在浏览器</text>
+<rect x="428" y="151" width="264" height="130" rx="10" fill="#103f36" stroke="#103f36" stroke-width="1.5" />
+<text x="560" y="196" text-anchor="middle" font-size="23" fill="#f7fffa" font-weight="700">Python 服务</text>
+<text x="560" y="226" text-anchor="middle" font-size="18" fill="#c6ebd7" font-weight="400">处理请求、匹配证据</text>
+<text x="560" y="253" text-anchor="middle" font-size="18" fill="#c6ebd7" font-weight="400">管理生成队列与版本</text>
+<rect x="803" y="151" width="265" height="130" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="935.5" y="196" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">SQLite 数据库</text>
+<text x="935.5" y="226" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">岗位、原件、确认文本</text>
+<text x="935.5" y="253" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">投递记录与简历版本</text>
+<path d="M320 216H425" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<path d="M695 216H800" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<text x="372" y="201" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">本机请求</text>
+<text x="747" y="201" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">读写</text>
+<text x="184" y="316" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">index.html  +  portfolio.js</text>
+<text x="935" y="316" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">workbench.sqlite3</text>
+<rect x="38" y="411" width="300" height="114" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="188" y="462" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">公开招聘网站</text>
+<text x="188" y="492" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">官网接口与职位详情</text>
+<rect x="410" y="411" width="300" height="114" rx="10" fill="#e0f4e9" stroke="#95c7af" stroke-width="1.5" />
+<text x="560" y="462" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">本机模型</text>
+<text x="560" y="492" text-anchor="middle" font-size="18" fill="#29604e" font-weight="400">Ollama 或本机兼容服务</text>
+<rect x="782" y="411" width="300" height="114" rx="10" fill="#fff5e4" stroke="#ebcb94" stroke-width="1.5" />
+<text x="932" y="462" text-anchor="middle" font-size="23" fill="#784813" font-weight="700">外部服务</text>
+<text x="932" y="492" text-anchor="middle" font-size="18" fill="#825a2b" font-weight="400">联网搜索或授权的材料处理</text>
+<path d="M188 408V373H477V284" fill="none" stroke="#316485" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#sky)"/>
+<path d="M560 284V408" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<path d="M643 284V373H932V408" fill="none" stroke="#a3641a" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-start="url(#amber)" marker-end="url(#amber)"/>
+<text x="293" y="365" text-anchor="middle" font-size="17" fill="#316485" font-weight="400">按需收录</text>
+<text x="824" y="365" text-anchor="middle" font-size="17" fill="#a3641a" font-weight="400">按所选服务调用</text>
+</g>
+</svg>

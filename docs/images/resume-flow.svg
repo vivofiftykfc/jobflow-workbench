@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="602" viewBox="0 0 1120 602" role="img" aria-labelledby="name description">
+<title id="name">从个人材料到一份可审核的简历</title>
+<desc id="description">已确认的底稿与项目证据、岗位快照一起参与生成。PDF 对照审核后可以下载或仅改一段，新版本保留旧版。</desc>
+<defs><marker id="leaf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#11745c"/></marker><marker id="sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#316485"/></marker><marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#a3641a"/></marker></defs>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="1118" height="600" rx="16" fill="#f7faf8" stroke="#d4e3dc" stroke-width="1.5" />
+<rect x="32" y="26" width="48" height="36" rx="7" fill="#103f36" stroke="none" stroke-width="1.5" />
+<text x="56" y="51" text-anchor="middle" font-size="20" fill="#c6ebd7" font-weight="700">03</text>
+<text x="98" y="53" text-anchor="start" font-size="28" fill="#103f36" font-weight="700">从个人材料到一份可审核的简历</text>
+<text x="1084" y="50" text-anchor="end" font-size="16" fill="#53796b" font-weight="700">JOBFLOW   /   WORKBENCH</text>
+<rect x="32" y="94" width="286" height="98" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="175" y="137" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">导入个人材料</text>
+<text x="175" y="167" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">简历、项目、证书、源文件</text>
+<rect x="32" y="254" width="286" height="108" rx="10" fill="#e0f4e9" stroke="#95c7af" stroke-width="1.5" />
+<text x="175" y="302" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">提取文字并人工确认</text>
+<text x="175" y="332" text-anchor="middle" font-size="18" fill="#29604e" font-weight="400">选定底稿，标明实际贡献</text>
+<path d="M175 195V251" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<rect x="420" y="94" width="280" height="98" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="560" y="137" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">岗位快照</text>
+<text x="560" y="167" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">企业、岗位名称、JD</text>
+<rect x="420" y="254" width="280" height="108" rx="10" fill="#103f36" stroke="#103f36" stroke-width="1.5" />
+<text x="560" y="302" text-anchor="middle" font-size="23" fill="#f7fffa" font-weight="700">按岗生成</text>
+<text x="560" y="332" text-anchor="middle" font-size="18" fill="#c6ebd7" font-weight="400">匹配原句，调用所选模型</text>
+<path d="M321 308H417" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<path d="M560 195V251" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<text x="369" y="292" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">确认文本</text>
+<text x="577" y="227" text-anchor="start" font-size="17" fill="#316485" font-weight="400">岗位要求</text>
+<rect x="802" y="254" width="286" height="108" rx="10" fill="#e0f4e9" stroke="#95c7af" stroke-width="1.5" />
+<text x="945" y="302" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">保存新版本</text>
+<text x="945" y="332" text-anchor="middle" font-size="18" fill="#29604e" font-weight="400">简历段落、PDF、打招呼消息</text>
+<path d="M703 308H799" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<rect x="802" y="439" width="286" height="112" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="945" y="489" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">并排审核</text>
+<text x="945" y="519" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">左侧原始 JD，右侧 PDF</text>
+<path d="M945 365V436" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<rect x="420" y="439" width="280" height="112" rx="10" fill="#fff5e4" stroke="#ebcb94" stroke-width="1.5" />
+<text x="560" y="489" text-anchor="middle" font-size="23" fill="#784813" font-weight="700">只改选中段落</text>
+<text x="560" y="519" text-anchor="middle" font-size="18" fill="#825a2b" font-weight="400">带上岗位信息和修改意见</text>
+<path d="M799 495H703" fill="none" stroke="#a3641a" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#amber)"/>
+<text x="751" y="477" text-anchor="middle" font-size="17" fill="#a3641a" font-weight="400">需修改</text>
+<path d="M560 436V365" fill="none" stroke="#a3641a" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#amber)"/>
+<text x="577" y="406" text-anchor="start" font-size="17" fill="#a3641a" font-weight="400">其余段落沿用原文</text>
+<rect x="32" y="439" width="286" height="112" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="175" y="489" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">审核通过</text>
+<text x="175" y="519" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">下载 PDF，复制消息</text>
+<path d="M945 554V576H175V554" fill="none" stroke="#316485" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#sky)"/>
+<text x="365" y="568" text-anchor="middle" font-size="17" fill="#316485" font-weight="400">采用所选版本</text>
+<rect x="802" y="94" width="286" height="98" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="945" y="137" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">手动编辑路径</text>
+<text x="945" y="167" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">勾选原句，另存文本草稿</text>
+<path d="M290 251V215H367V76H945V91" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#leaf)"/>
+</g>
+</svg>

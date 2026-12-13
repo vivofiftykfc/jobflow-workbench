@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="590" viewBox="0 0 1120 590" role="img" aria-labelledby="name description">
+<title id="name">一条岗位如何进入候选库</title>
+<desc id="description">职位按公开链接更新，结合确认过的资料进行匹配。候选、暂缓、期望投递分开管理，排除可恢复。</desc>
+<defs><marker id="leaf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#11745c"/></marker><marker id="sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#316485"/></marker><marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#a3641a"/></marker></defs>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="1118" height="588" rx="16" fill="#f7faf8" stroke="#d4e3dc" stroke-width="1.5" />
+<rect x="32" y="26" width="48" height="36" rx="7" fill="#103f36" stroke="none" stroke-width="1.5" />
+<text x="56" y="51" text-anchor="middle" font-size="20" fill="#c6ebd7" font-weight="700">02</text>
+<text x="98" y="53" text-anchor="start" font-size="28" fill="#103f36" font-weight="700">一条岗位如何进入候选库</text>
+<text x="1084" y="50" text-anchor="end" font-size="16" fill="#53796b" font-weight="700">JOBFLOW   /   WORKBENCH</text>
+<rect x="32" y="95" width="280" height="108" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="172" y="143" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">收录职位</text>
+<text x="172" y="173" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">手动录入、官网、联网检索</text>
+<rect x="420" y="95" width="280" height="108" rx="10" fill="#e0f4e9" stroke="#95c7af" stroke-width="1.5" />
+<text x="560" y="143" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">校验并写入岗位库</text>
+<text x="560" y="173" text-anchor="middle" font-size="18" fill="#29604e" font-weight="400">检查链接，按 URL 去重</text>
+<rect x="808" y="95" width="280" height="108" rx="10" fill="#e0f4e9" stroke="#95c7af" stroke-width="1.5" />
+<text x="948" y="143" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">逐岗评估</text>
+<text x="948" y="173" text-anchor="middle" font-size="18" fill="#29604e" font-weight="400">提取要求，对照个人证据</text>
+<path d="M315 149H417" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<path d="M703 149H805" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<text x="366" y="132" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">JD</text>
+<text x="754" y="132" text-anchor="middle" font-size="17" fill="#45615a" font-weight="400">岗位字段</text>
+<rect x="808" y="283" width="280" height="112" rx="10" fill="#103f36" stroke="#103f36" stroke-width="1.5" />
+<text x="948" y="333" text-anchor="middle" font-size="23" fill="#f7fffa" font-weight="700">候选岗位</text>
+<text x="948" y="363" text-anchor="middle" font-size="18" fill="#c6ebd7" font-weight="400">标签筛选与推荐排序</text>
+<path d="M948 206V280" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<text x="965" y="249" text-anchor="start" font-size="17" fill="#11745c" font-weight="400">通过筛选</text>
+<rect x="420" y="283" width="280" height="112" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="560" y="333" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">期望投递</text>
+<text x="560" y="363" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">保存当时的 JD 快照</text>
+<rect x="420" y="457" width="280" height="102" rx="10" fill="#ffffff" stroke="#bcd2c9" stroke-width="1.5" />
+<text x="560" y="502" text-anchor="middle" font-size="23" fill="#103f36" font-weight="700">暂缓岗位</text>
+<text x="560" y="532" text-anchor="middle" font-size="18" fill="#45615a" font-weight="400">保留岗位，稍后再看</text>
+<rect x="808" y="457" width="280" height="102" rx="10" fill="#fff5e4" stroke="#ebcb94" stroke-width="1.5" />
+<text x="948" y="502" text-anchor="middle" font-size="23" fill="#784813" font-weight="700">排除记录</text>
+<text x="948" y="532" text-anchor="middle" font-size="18" fill="#825a2b" font-weight="400">手动或按规则排除，可恢复</text>
+<rect x="32" y="283" width="280" height="112" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="172" y="333" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">简历审核</text>
+<text x="172" y="363" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">逐份核对，选择使用的版本</text>
+<rect x="32" y="457" width="280" height="102" rx="10" fill="#e9f3fa" stroke="#afcbdc" stroke-width="1.5" />
+<text x="172" y="502" text-anchor="middle" font-size="23" fill="#234e6a" font-weight="700">投递跟进</text>
+<text x="172" y="532" text-anchor="middle" font-size="18" fill="#365f78" font-weight="400">手动记录或同步进度</text>
+<path d="M805 339H703" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<text x="754" y="322" text-anchor="middle" font-size="16" fill="#45615a" font-weight="400">移入 / 退回</text>
+<path d="M417 339H315" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#leaf)"/>
+<path d="M560 398V454" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<text x="579" y="433" text-anchor="start" font-size="17" fill="#11745c" font-weight="400">互转</text>
+<path d="M845 398V426H748V508H703" fill="none" stroke="#11745c" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#leaf)" marker-end="url(#leaf)"/>
+<path d="M948 398V454" fill="none" stroke="#a3641a" stroke-width="2.5" stroke-linejoin="round" marker-start="url(#amber)" marker-end="url(#amber)"/>
+<text x="966" y="432" text-anchor="start" font-size="16" fill="#a3641a" font-weight="400">排除 / 恢复</text>
+<path d="M172 398V454" fill="none" stroke="#316485" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#sky)"/>
+<text x="189" y="432" text-anchor="start" font-size="17" fill="#316485" font-weight="400">自行投递后</text>
+</g>
+</svg>
