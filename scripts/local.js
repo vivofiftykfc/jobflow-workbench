@@ -5,58 +5,126 @@ function localShow(title,html){
  localDialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2>'+title+'</h2><button onclick="localDialog.close()">关闭</button></div>'+html
  if(!localDialog.open)localDialog.showModal()
 }
+let streetAssets
+function loadStreetMap(){
+ function asset(name){
+  return new Promise((resolve,reject)=>{
+   const css=name.endsWith('.css'),el=document.createElement(css?'link':'script')
+   if(css){el.rel='stylesheet';el.href='/map/'+name}else el.src='/map/'+name
+   el.onload=resolve;el.onerror=reject;document.head.append(el)
+  })
+ }
+ return streetAssets??=(async()=>{
+  await Promise.all([asset('leaflet.css'),asset('leaflet.js')])
+  const [index]=await Promise.all([fetch('/map/places').then(r=>r.json()),asset('protomaps.js')])
+  return index
+ })().catch(e=>{streetAssets=null;throw e})
+}
+function streetLayer(p){
+ const paintRules=[],labelRules=[]
+ function rule(k,minzoom,symbolizer){
+  return {dataLayer:'city',minzoom,filter:(z,f)=>k.includes(f.props.k),symbolizer}
+ }
+ for(const [k,fill,min] of [['block','#eae8e3',13],['green','#c9e6cd',10],['water','#aad8ee',10],['building','#d9d6d1',15]]){
+  paintRules.push(rule([k],min,new p.PolygonSymbolizer({fill})))
+ }
+ for(const [k,color,width,min] of [['river','#aad8ee',3,10],['rail','#b7aebf',2,12],['path','#fff',1,15],['lane','#fff',3,15],['street','#fff',5,13],['secondary','#fff',7,12],['primary','#ffdfa0',9,10],['major','#f8c477',11,10]]){
+  paintRules.push(rule([k],min,new p.LineSymbolizer({color,width:z=>Math.max(1,width*2**((z-15)*0.42))})))
+ }
+ for(const [k,fill,size,min,line] of [
+  [['station'],'#075ea6',14,12,false],[['place'],'#354751',15,10,false],
+  [['primary','major','secondary'],'#72573c',12,12,true],[['street','lane'],'#586267',12,15,true],
+  [['poi'],'#485958',12,15,false],[['building','block','green'],'#52645f',12,16,false]
+ ]){
+  const Label=line?p.LineLabelSymbolizer:p.CenteredTextSymbolizer
+  labelRules.push(rule(k,min,new Label({labelProps:['n'],font:size+'px "Microsoft YaHei",sans-serif',fill,stroke:'#fff',width:2})))
+ }
+ return p.leafletLayer({url:location.origin+'/map/{z}/{x}/{y}.pbf',maxDataZoom:13,levelDiff:2,paintRules,labelRules,
+  attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>'})
+}
 async function homeMap(){
- const def=[116.39745,39.90918],home=JSON.parse(localStorage.homePoint||'null')
- let point=home||def,center=point,scale=1450,lines=JSON.parse(localStorage.metroLines||'[]')
- localShow('我的位置','<p>默认天安门 · 点击选点，拖动平移，滚轮缩放。坐标仅保存到当前浏览器。</p><div style="display:flex;gap:6px"><input id="station" list="stations" placeholder="搜索北京地铁站"><datalist id="stations"></datalist><button id="locate">定位</button><button id="closer">＋</button><button id="farther">−</button></div><canvas width="960" height="540" style="width:100%;touch-action:none;cursor:crosshair;margin:12px 0"></canvas><small id="mapinfo">正在读取北京地铁站点…</small><p id="coords"></p><button class="main" id="keep">保存位置</button> <button id="resetPoint">恢复天安门</button>')
- const c=localDialog.querySelector('canvas'),ctx=c.getContext('2d')
- function drawMap(){
-   const x=v=>480+(v-center[0])*scale,y=v=>270-(v-center[1])*scale*1.3
-   ctx.fillStyle='#f5f7f3';ctx.fillRect(0,0,960,540)
-   ctx.lineWidth=4
-   lines.forEach((line,i)=>{
-     ctx.strokeStyle=['#8db9b7','#e8ac83','#b6b4d4','#9bc290','#8db5d3'][i%5]
-     ctx.beginPath();for(const [,a,b] of line)ctx.lineTo(x(a),y(b));ctx.stroke()
-   })
-   const labels=[]
-   ctx.font='18px sans-serif'
-   for(const [name,a,b] of [['天安门',...def],...lines.flat()]){
-     const u=x(a),v=y(b)
-     if(u<0||v<0||u>960||v>540)continue
-     ctx.fillStyle='#435a5b';ctx.fillRect(u-2,v-2,4,4)
-     if(labels.some(([l,t])=>Math.abs(v-t)<23&&Math.abs(u-l)<95))continue
-     labels.push([u,v]);ctx.fillText(name,u+6,v-6)
-   }
-   ctx.fillStyle='#ab3929';ctx.beginPath();ctx.arc(x(point[0]),y(point[1]),9,0,Math.PI*2);ctx.fill()
-   $('coords').textContent='选点  '+point.map(v=>v.toFixed(6)).join(' , ')+'  · GCJ-02'
- }
- drawMap()
- let prev
- c.onpointerdown=e=>{prev=[e.clientX,e.clientY,false];c.setPointerCapture(e.pointerId)}
- c.onpointermove=e=>{
-   if(!prev||!e.buttons)return
-   const dx=e.clientX-prev[0],dy=e.clientY-prev[1]
-   if(!prev[2]&&Math.hypot(dx,dy)<4)return
-   center=[center[0]-dx*960/c.clientWidth/scale,center[1]+dy*540/c.clientHeight/scale/1.3]
-   prev=[e.clientX,e.clientY,true];drawMap()
- }
- c.onpointerup=e=>{
-   if(prev&&!prev[2])point=[center[0]+(e.offsetX/c.clientWidth-.5)*960/scale,center[1]-(e.offsetY/c.clientHeight-.5)*540/scale/1.3]
-   prev=null;drawMap()
- }
- const zoom=f=>{scale=Math.min(120000,Math.max(600,scale*f));drawMap()}
- c.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.3:1/1.3)}
- $('closer').onclick=()=>zoom(1.7);$('farther').onclick=()=>zoom(1/1.7)
- $('keep').onclick=()=>{localStorage.homePoint=JSON.stringify(point);localDialog.close();reload()}
- $('resetPoint').onclick=()=>{center=point=def;scale=1450;drawMap();localStorage.removeItem('homePoint')}
+ const def=[116.39745,39.90918]
+ let point=def,map
  try{
-   if(!lines.length){lines=(await localAPI({action:'metro'})).lines;localStorage.metroLines=JSON.stringify(lines)}
-   if(!c.isConnected)return
-   $('mapinfo').textContent='高德地图 · 北京地铁站点连线示意，非道路图。底图已缓存。'
-   $('stations').innerHTML=[...new Set(lines.flat().map(r=>r[0]))].map(n=>'<option value="'+safeText(n)+'">').join('')
-   $('locate').onclick=()=>{const r=lines.flat().find(r=>r[0]===$('station').value.trim());if(r){center=point=r.slice(1);scale=11500;drawMap()}else alert('请选择列表中的站点')}
-   drawMap()
- }catch{if(c.isConnected)$('mapinfo').textContent='底图不可用，请联网重试。'}
+  const saved=JSON.parse(localStorage.homePoint)
+  if(Array.isArray(saved)&&saved.length===2&&saved.every(Number.isFinite))point=saved
+ }catch{}
+ localDialog.style.width='min(920px,94vw)'
+ localShow('我的位置',`
+ <style>
+ #homeStreet{height:clamp(250px,53vh,560px);background:#f4f2ee;border:1px solid #c7d6ce;border-radius:6px;margin:12px 0;cursor:crosshair}
+ #homeStreet .leaflet-control a{box-sizing:content-box;padding:0}
+ #homeStreet .homePin{border:3px solid white;background:#00735e;border-radius:50% 50% 50% 0;transform:rotate(-45deg);width:24px;height:24px;box-shadow:0 2px 6px #132d3266;box-sizing:border-box}
+ #homeStreet .homePin:after{content:'';display:block;background:white;border-radius:50%;width:8px;height:8px;margin:5px}
+ .homeTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .homeTools button{white-space:nowrap}
+ .homeTools #station{flex:1;min-width:120px;margin:0}
+ #coords{margin-right:auto;font-size:13px;color:#425f58}
+ #mapinfo{display:block;margin:8px 0;color:#526b64}
+ </style>
+ <div class="homeTools"><input id="station" list="stations" aria-label="搜索北京地点" placeholder="搜索北京地铁站、道路、小区或地标"><datalist id="stations"></datalist><button id="locate" disabled>定位</button><button id="recenter" disabled>回到选点</button></div>
+ <small id="mapinfo" role="status">正在载入北京离线地图…</small>
+ <div id="homeStreet" aria-label="北京地图"></div>
+ <div class="homeTools"><span id="coords"></span><button id="resetPoint">恢复天安门</button><button class="main" id="keep">保存位置</button></div>`)
+ const container=$('homeStreet'),input=$('station'),info=$('mapinfo')
+ localDialog.addEventListener('close',()=>{map?.remove();localDialog.style.width=''},{once:true})
+ const display=()=>{$('coords').textContent=point.map(v=>v.toFixed(6)).join(', ')+' · GCJ-02'}
+ display()
+ $('keep').onclick=()=>{localStorage.homePoint=JSON.stringify(point);localDialog.close();reload()}
+ $('resetPoint').onclick=()=>{point=def;display()}
+ try{
+  const places=await loadStreetMap()
+  if(!container.isConnected||!localDialog.open)return
+  const latlng=()=>[point[1],point[0]]
+  map=L.map(container,{minZoom:10,maxZoom:19,maxBounds:[[39.35,115.35],[41.1,117.6]],maxBoundsViscosity:1}).setView(latlng(),16)
+  streetLayer(protomapsL).addTo(map)
+  const marker=L.marker(latlng(),{draggable:true,title:'拖动调整选点',icon:L.divIcon({className:'homeMarker',html:'<div class="homePin"></div>',iconSize:[24,30],iconAnchor:[12,29]})}).addTo(map)
+  const help='北京离线地图 · 点击地图或拖动图钉微调，保存后仅当前浏览器可用。'
+  info.textContent=help
+  function select(lng,lat,focus=false){
+   point=[lng,lat];display();marker.setLatLng(latlng());info.textContent=help
+   if(focus)map.setView(latlng(),16,{animate:false})
+  }
+  map.on('click',e=>select(e.latlng.lng,e.latlng.lat))
+  marker.on('dragend',()=>{const p=marker.getLatLng();select(p.lng,p.lat)})
+  $('resetPoint').onclick=()=>{input.value='';select(...def,true)}
+  $('recenter').disabled=$('locate').disabled=false
+  $('recenter').onclick=()=>map.panTo(latlng())
+  const choices=new Map()
+  function suggest(){
+   const q=input.value.trim().toLowerCase()
+   choices.clear()
+   for(const r of places){
+    if(!r[0].toLowerCase().includes(q))continue
+    const key=choices.has(r[0])?r[0]+' · '+r[1].toFixed(3)+', '+r[2].toFixed(3):r[0]
+    choices.set(key,r)
+    if(choices.size>=30)break
+   }
+   $('stations').replaceChildren(...[...choices.keys()].map(k=>new Option(k,k)))
+  }
+  input.oninput=()=>{if(!choices.has(input.value))suggest()}
+  suggest()
+  $('locate').onclick=()=>{
+   const q=input.value.trim()
+   const match=q&&(choices.get(q)||places.find(r=>r[0]===q)||choices.values().next().value)
+   if(!match){info.textContent='请输入北京地点名称，或直接点击地图选点。';return}
+   input.value=match[0];select(match[1],match[2],true)
+  }
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('locate').click()}}
+ }catch(e){
+  if(!container.isConnected)return
+  info.textContent='离线地图尚未安装或加载失败。请按 README 安装北京地图，也可直接填写 GCJ-02 经纬度。'
+  container.style.height='auto'
+  container.innerHTML='<label>经度<input type="number" id="homeLng" step="any"></label><label>纬度<input type="number" id="homeLat" step="any"></label>'
+  const fill=()=>{[$('homeLng').value,$('homeLat').value]=point;display();$('keep').disabled=false}
+  fill()
+  $('resetPoint').onclick=()=>{point=def;fill()}
+  container.oninput=()=>{
+   const x=$('homeLng').valueAsNumber,y=$('homeLat').valueAsNumber
+   $('keep').disabled=!(Math.abs(x)<=180&&Math.abs(y)<=90)
+   if(!$('keep').disabled){point=[x,y];display()}
+  }
+ }
 }
 async function syncPanel(){
  localShow('实习僧同步','<p>在独立窗口登录，保留「投递记录」页，每 15 分钟重查。关闭窗口可结束同步。</p><label><input style="width:auto;display:inline" type="checkbox" id="withChat"> 同步另一个标签页中已打开、能唯一匹配岗位的聊天正文</label><p>只保留最近可见文本，不主动打开会话或发送消息。登录状态和记录保存在本机。</p><div id="switchSync"></div><p id="syncMsg"></p><div id="syncRows"></div>')

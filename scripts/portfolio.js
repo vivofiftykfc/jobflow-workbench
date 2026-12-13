@@ -4,6 +4,168 @@ document.body.append(portfolioBox)
 const portfolioStyle=document.createElement('style')
 portfolioStyle.textContent='#portfolio{border:1px solid #c8d9d2;border-radius:9px;color:#183730;width:min(920px,94vw);max-width:94vw;max-height:90vh;padding:0;line-height:1.65;font-size:15px}#portfolio::backdrop{background:#0c211e55}#portfolio .phd,#portfolio .ptabs,.pbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}#portfolio .phd{justify-content:space-between;padding:16px 24px 8px}#portfolio h2{font-size:20px;margin:0}#portfolio .ptabs{border-bottom:1px solid #dce7e2;padding:0 20px;position:sticky;top:0;background:white;z-index:3}#portfolio .ptabs button{border:none;background:white;border-radius:0;padding:12px;border-bottom:3px solid transparent}#portfolio .ptabs .pon{border-color:#126550;color:#126550;font-weight:600}#pbody{padding:20px 24px 28px;overflow-wrap:anywhere}#pbody textarea,#pbody input:not([type=checkbox]),#pbody select{display:block;width:100%;box-sizing:border-box;margin:4px 0 12px;border:1px solid #bfcfc9;padding:9px;font:inherit;border-radius:5px}#pbody input[type=checkbox]{display:inline;width:auto}#pbody label{display:block}#portfolio h3,.fitBlock h3{font-size:16px;margin:16px 0 8px;padding:0;border:none}#portfolio small,.fitBlock small{font-size:13px;display:block;color:#5a716a}#portfolio .pentry{padding:12px 0;border-bottom:1px solid #e0e9e4}#portfolio pre,.fitBlock pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:32vh;overflow:auto}#portfolio .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 18px}#portfolio button,.fitBlock button{white-space:normal}#portfolio .pentry button{padding:5px 10px}.fitBlock{margin:15px 0;padding:15px 18px;border-left:3px solid #4d8777;background:#f3f8f6;overflow-wrap:anywhere}.fitBlock p,#portfolio p{margin:7px 0}.fitBlock summary{cursor:pointer}.fitBlock .pwarn,#portfolio .pwarn{color:#994514}.fitBlock .pbar{justify-content:space-between}.pmark{color:#16644f;font-weight:600}#pbody .stickySave{position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #dae6e1}#pprint{display:none}@media print{body.printPortfolio>*:not(#pprint){display:none!important}body.printPortfolio{display:block!important;overflow:visible!important;height:auto!important}body.printPortfolio #pprint{display:block!important;white-space:pre-wrap;font:11pt/1.55 sans-serif;overflow-wrap:anywhere;color:#111}}'
 document.head.append(portfolioStyle)
+const jobRank=(()=>{
+ const esc=safeText,heads=['全部方向','全部筛选','全部企业']
+ const choices=heads.map(()=>new Set()),items=new Map()
+ let state,scope,menu
+ const css=document.createElement('style')
+ css.textContent=`
+ .jobDesc em.topic{display:inline-block;padding:1px 7px;border-radius:4px;border:1px solid #bfd6db;background:#eff7fa;color:#235967;font-size:12px;font-weight:500;line-height:1.6;font-style:normal;margin-right:7px}
+ .jobMeta .ratingPair{display:inline-flex;margin-left:auto;align-items:center;gap:6px;white-space:nowrap}
+ .ratingPair .rating,.rankTitle strong{color:#88540c;background:#fff6e4;border:1px solid #eed6a6;padding:3px 7px;border-radius:5px;font-weight:600}
+ .rankBox{margin:18px 0;padding:16px;border:1px solid #d8e3de;border-radius:7px;font-size:14px;line-height:1.65}
+ .rankTitle{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+ .rankTitle b{font-size:16px}.rankBox summary{cursor:pointer;color:#126550}
+ .rankRow{display:grid;grid-template-columns:7em 4em 1fr;gap:8px;padding:6px 0;border-top:1px solid #edf1ef}
+ .rankBox small{display:block;color:#536961;margin:6px 0}.rankBox select{width:auto;margin:4px}
+ .facetButton{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;max-width:175px;flex-shrink:0}
+ .facetButton span{overflow:hidden;text-overflow:ellipsis}.facetButton.active{background:#e2f1eb;color:#075b47}
+ #facetMenu{width:min(340px,92vw);padding:16px;color:#203d35;border:1px solid #bfd0c9;border-radius:8px}
+ #facetMenu::backdrop{background:#20332f22}#facetMenu input[type=search]{width:100%;margin:10px 0;padding:9px}
+ #facetMenu .facetList{max-height:48vh;overflow:auto;margin-bottom:12px}
+ #facetMenu label{display:flex;gap:9px;align-items:center;margin:0;padding:7px;font-size:14px;cursor:pointer}
+ #facetMenu label:hover{background:#eef5f1}#facetMenu input[type=checkbox]{width:16px;height:16px;flex:none;margin:0;accent-color:#06634f}
+ #facetMenu label small{margin-left:auto}#facetMenu .pbar{display:flex;justify-content:space-between;gap:5px}
+ @media(max-width:520px){.rankRow{grid-template-columns:6.5em 3em 1fr;gap:4px;font-size:13px}}
+ `
+ document.head.append(css)
+ const topic=x=>D.portfolio.fits[x.id]?.brief?.topic||'方向待核实'
+ const pay=x=>Number(x.pay_min||x.pay||0)
+ function build(rows){
+  const wages=rows.filter(x=>!x.hidden).map(pay).filter(n=>n>0).sort((a,b)=>a-b)
+  const employers=new Map(),market=new Map()
+  for(const c of Object.values(D.employers||{}))for(const id of c.ids||[])employers.set(id,c)
+  const industry=x=>employers.get(x.id)?.sector||topic(x)
+  for(const x of rows){
+   if(x.hidden)continue
+   const key=industry(x)
+   if(!market.has(key))market.set(key,new Set())
+   market.get(key).add(x.company)
+  }
+  const feeds=new Set((D.feeds||[]).map(f=>f.name))
+  const areas=(localStorage.getItem('scanArea')||'').split(/[、 ]/).filter(Boolean)
+  for(const x of rows){
+   const f=D.portfolio.fits[x.id]||{},t=topic(x),c=employers.get(x.id)||{},n=pay(x)
+   const jd=x.titleOnly?'':x.jd||'',days=x.days||x.days_header
+   const mismatch=x.days&&x.days_header&&x.days!==x.days_header
+   const factors=[],tags=new Set([f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
+   const firms=[x.company||'企业待核']
+   if(c.world)firms.push('世界500强')
+   if(c.china)firms.push('中国500强')
+   if(c.local)firms.push('北京其他企业')
+   if(feeds.has(x.source))firms.push('官网直连')
+   if(areas.some(a=>(jd+' '+x.city).includes(a)))tags.add('优先片区')
+   tags.add(f.condition)
+   if(!f.issues?.length&&days&&n&&!mismatch&&!f.verify?.some(v=>/日薪|出勤/.test(v)))tags.add('日薪与出勤符合')
+   if(mismatch)tags.add('排班冲突')
+   if(x.area)tags.add('地区 · '+x.area)
+   if(x.degree)tags.add('学历 · '+x.degree)
+   for(const k of f.skills||[])tags.add('技能 · '+k)
+   const add=(name,max,value,why)=>factors.push({name,max,value,why})
+   const usable=D.portfolio.reviewed&&f.count&&f.rank>=0&&!x.titleOnly&&f.label!=='需核对 JD'
+   add('个人匹配',30,usable?Math.round(30*f.hit.length/f.count):null,usable?'实践覆盖 '+f.hit.length+' / '+f.count+' 项技术要求':'缺少已确认实践或明确技术要求')
+   const pct=n&&wages.length>=3?Math.round(100*(wages.filter(v=>v<n).length+0.5*wages.filter(v=>v===n).length)/wages.length):null
+   add('薪资',20,pct===null?null:Math.round(pct/5),!n?'未公开日薪':n+' 元/天起，'+(pct===null?'可比样本不足':'在 '+wages.length+' 条已知日薪中约为第 '+pct+' 百分位'))
+   const signals=rx=>[...new Set(jd.match(rx)||[])].slice(0,4)
+   const benefits=signals(/餐补|饭补|免费午餐|交通补|班车|住宿补|提供住宿|房补|实习保险|健身房/g)
+   const risk=signals(/频繁出差|倒班|轮班|夜班|高强度|大小周|抗压能力强|接受加班/g)
+   const growth=signals(/导师|带教|一对一|技术培训|独立负责|独立完成|从0到1|全流程|上线|量产|落地|架构设计|代码评审|开源贡献|性能优化|转正机会|可转正/g)
+   for(const a of benefits.concat(growth,risk))tags.add(a)
+   add('福利待遇',5,benefits.length?Math.min(5,benefits.length*2+1):null,benefits.join('、')||'待核实补贴和福利')
+   add('出勤与负担',15,risk.length||mismatch?2:days?Math.max(0,15-3*Math.max(0,days-3)):null,
+    [mismatch?'出勤信息冲突':days?'每周 '+days+' 天':'出勤待核',...risk,'实际工时待核实'].join(' · '))
+   add('岗位发展',15,growth.length?Math.min(15,5+growth.length*3):null,growth.join('、')||'待核实带教、交付责任和转正机会')
+   const sector=industry(x),count=market.get(sector)?.size||0
+   if(c.sector)tags.add('行业 · '+sector)
+   const outlook=Number(localStorage.getItem('industryRating:'+sector))
+   add('行业发展',5,outlook||null,sector+' · 本库覆盖 '+count+' 家企业。'+(outlook?'本机前景评价 '+outlook+' / 5':'行业增速待核实，未用岗位数量推算'))
+   const opinion=Number(localStorage.getItem('firmRating:'+x.company))
+   add('公司评价',10,opinion>=1&&opinion<=5?opinion*2:null,opinion?'本机记录的公司评价 '+opinion+' / 5':'待核实团队口碑，不按公司规模推测')
+   const known=factors.filter(a=>a.value!=null).reduce((s,a)=>s+a.max,0)
+   const raw=Math.round(factors.reduce((s,a)=>s+(a.value??a.max/2),0))
+   const cap=f.issues?.length?39:mismatch?59:known<45?59:100
+   const score=Math.min(raw,cap),stars=Math.min(5,1+Math.floor(score/20))
+   tags.add(stars+' 星')
+   items.set(x.id,{sector,score,stars,known,factors,cap,raw,issues:f.issues||[],sets:[[t],[...tags].filter(Boolean),[...new Set(firms)]]})
+  }
+ }
+ function matches(x,except=-1){
+  return choices.every((set,i)=>except===i||!set.size||items.get(x.id)?.sets[i].some(v=>set.has(v)))
+ }
+ function labels(){
+  heads.forEach((h,i)=>{
+   const b=document.getElementById('facet'+i)
+   if(!b)return
+   const values=[...choices[i]]
+   b.classList.toggle('active',!!values.length)
+   b.title=values.join('、')||h
+   b.innerHTML='<span>'+esc(values.length>1?h.slice(2)+' · '+values.length:values[0]||h)+'</span>⌄'
+  })
+ }
+ function prepare(rows,base){
+  if(state!==D){
+   state=D;items.clear();build(rows)
+   choices.forEach((set,i)=>{for(const k of set)if(!rows.some(x=>items.get(x.id).sets[i].includes(k)))set.delete(k)})
+  }
+  scope=base
+  labels()
+ }
+ function open(i){
+  const counts=new Map(),pending=new Set(choices[i])
+  for(const x of scope)if(matches(x,i))for(const v of items.get(x.id).sets[i])counts.set(v,(counts.get(v)||0)+1)
+  for(const k of pending)if(!counts.has(k))counts.set(k,0)
+  const entries=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN'))
+  menu=document.createElement('dialog');menu.id='facetMenu'
+  menu.innerHTML='<div class="pbar"><b>'+heads[i]+'</b><button>取消</button></div><input type="search" placeholder="搜索标签"><div class="facetList"></div><div class="pbar"><button>清空本列</button><button class="main">应用</button></div>'
+  document.body.append(menu)
+  const input=menu.querySelector('input'),list=menu.querySelector('.facetList'),[cancel,clear,apply]=menu.querySelectorAll('button')
+  const update=()=>{apply.textContent='应用'+(pending.size?' · '+pending.size:'')}
+  function show(){
+   list.innerHTML=entries.map(([v,count],j)=>v.toLowerCase().includes(input.value.trim().toLowerCase())?'<label><input type="checkbox" value="'+j+'" '+(pending.has(v)?'checked':'')+'>'+esc(v)+'<small>'+count+'</small></label>':'').join('')||'没有可选标签'
+   update()
+  }
+  list.onchange=e=>{const v=entries[e.target.value][0];if(e.target.checked)pending.add(v);else pending.delete(v);update()}
+  input.oninput=show;cancel.onclick=()=>menu.close();clear.onclick=()=>{pending.clear();show()}
+  apply.onclick=()=>{choices[i]=pending;menu.close();draw();$('list').scrollTop=0}
+  menu.onclose=e=>e.target.remove()
+  show();menu.showModal()
+ }
+ function rating(id){
+  const r=items.get(id)
+  return r?'<span class="rating" title="推荐指数 '+r.score+' / 100 · '+r.stars+' 星">★ '+r.stars+' · '+r.score+'分</span>':''
+ }
+ function detail(x){
+  const r=items.get(x.id)
+  if(!r)return ''
+  function selector(label,key){
+   const current=localStorage.getItem(key)
+   return '<label>'+esc(label)+' <select aria-label="'+esc(label)+'" onchange="jobRank.rate(this.value,'+Number(key.startsWith('industryRating:'))+')">'+[0,1,2,3,4,5].map(n=>'<option value="'+n+'" '+(Number(current)===n?'selected':'')+'>'+(n?n+' 星':'暂未评价')+'</option>').join('')+'</select></label>'
+  }
+  return '<section class="rankBox"><div class="rankTitle"><b>推荐指数</b><strong>'+('★'.repeat(r.stars)+'☆'.repeat(5-r.stars))+'　'+r.score+' / 100</strong>已知权重 '+r.known+'%</div>'+
+   (r.issues.length?'<p>'+esc(r.issues.join('、'))+'</p>':'')+
+   '<small>'+esc(r.factors.filter(a=>a.value!==null).sort((a,b)=>b.value-a.value).slice(0,2).map(a=>a.why).join(' · ')||'资料不足，建议先核实岗位信息')+'</small>'+
+   '<details><summary>查看七项评分与公司评价</summary>'+r.factors.map(a=>'<div class="rankRow"><b>'+a.name+'</b><span>'+(a.value===null?'待核':a.value+'/'+a.max)+'</span><span>'+esc(a.why)+'</span></div>').join('')+
+   selector('我的公司评价','firmRating:'+x.company)+selector('发展前景 · '+r.sector,'industryRating:'+r.sector)+
+   '<small>评价仅保存在本浏览器，同公司或同一行业共享，行业不明时按岗位方向记录。缺项按一半权重暂估，已知权重低于 45% 或排班矛盾最高 59 分，明确条件冲突最高 39 分。每 20 分升一星，80 分起五星。星级用于比较岗位，不代表录取概率。</small></details></section>'
+ }
+ function rate(v,industry){
+  const x=Array.isArray(D.jobs)?D.jobs.find(r=>r.id===selected):D.jobs[selected]
+  if(!x)return
+  const key=industry?'industryRating:'+items.get(x.id).sector:'firmRating:'+x.company
+  if(+v)localStorage.setItem(key,v)
+  else localStorage.removeItem(key)
+  state=null;draw()
+  const panel=document.querySelector('.rankBox details')
+  if(panel)panel.open=true
+ }
+ function compare(a,b){
+  const x=items.get(a.id),y=items.get(b.id)
+  return y.stars-x.stars||y.score-x.score||y.known-x.known||pay(b)-pay(a)
+ }
+ const buttons=()=>heads.map((h,i)=>'<button id="facet'+i+'" class="facetButton" aria-label="'+h+'" onclick="jobRank.open('+i+')">'+h+'</button>').join('')
+ return {prepare,buttons,open,matches,compare,rating,detail,rate,topic,clear:()=>choices.forEach(s=>s.clear())}
+})()
+
 const portfolioUI=(()=>{
  const esc=safeText
  const el=id=>document.getElementById(id)
@@ -138,11 +300,11 @@ const portfolioUI=(()=>{
  function meta(x){
    const n=x.pay_min||x.pay
    const price=n?n+(x.pay_max&&x.pay_max!==n?'–'+x.pay_max:'')+' 元/天':'日薪待核'
-   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></div>'
+   return '<div class="jobMeta"><span class="firm" title="'+esc(x.company)+'">'+esc(x.company)+'</span>'+tag(x.id)+'<span class="ratingPair">'+jobRank.rating(x.id)+'<span class="wage '+(n?'':'unknown')+'">'+esc(price)+'</span></span></div>'
  }
  function brief(x){
    const jd=fit(x.id)?.brief
-   return '<div class="jobDesc"><em>'+esc(jd?.topic||'JD')+'</em>'+esc(jd?.work||x.summary)+'</div>'
+   return '<div class="jobDesc"><em class="topic">'+esc(jobRank.topic(x))+'</em>'+esc(jd?.work||x.summary)+'</div>'
  }
  function suggestions(){
    const p=D.portfolio,s=p.suggestions,sal=p.salary

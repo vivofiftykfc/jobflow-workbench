@@ -125,6 +125,14 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIsNone(call("list")["brief"])
         self.assertIn("problem",call("saveBrief",**preview))
 
+    def test_role_tags(self):
+        for title, expected in [('电气研发','电气研发'),('机械研发','机械研发'),('硬件测试','硬件测试'),('软件测试','软件测试'),('数据开发','数据工程')]:
+            with self.subTest(title=title):
+                brief=w.portfolio.short_jd(dict(title=title+'实习',jd='编写测试文档'), '其他方向')
+                self.assertEqual(brief['topic'],expected)
+        brief=w.portfolio.short_jd(dict(title='实习',jd='参与机械设计'), '其他方向')
+        self.assertEqual(brief['topic'],'机械研发')
+
     def test_short_jd_and_start(self):
         p=w.portfolio
         row=dict(self.row,title="软件测试实习生",jd="岗位职责：负责回归测试与接口验证。要求掌握 Python。2028年1月3日前到岗。")

@@ -280,13 +280,24 @@ def short_jd(x,role):
     title=x.get('title','')
     text=(x.get('jd') or '').strip()
     topics=[
-        ('测开|测试|质量保障','软件测试'),('端侧|模型部署|推理优化|推理交付','模型部署'),
-        ('数据分析|数据运营','数据分析'),('数据生产|数据平台','数据工程'),('智能体|agent','AI 智能体'),
-        ('嵌入式|固件','嵌入式软件'),('视觉|感知|图像','视觉感知'),('语音|音频','语音技术'),
-        ('后端|服务端|后台','后端开发'),('全栈','全栈开发'),('前端','前端开发'),('机器人|具身','机器人'),
-        ('硬件|电子研发','硬件研发'),('大模型|llm','大模型应用'),('开发','软件开发')]
+        (r'电气|电控|电力电子|电机控制|electrical engineer','电气研发'),
+        (r'机械|结构设计|结构研发|机械臂设计|mechanical engineer','机械研发'),
+        (r'硬件测试|硬件验证|板级测试','硬件测试'),(r'测开|测试|质量保障|\bqa\b|test engineer','软件测试'),
+        ('端侧|模型部署|推理优化|推理交付|训推优化|AI编译器','模型部署'),
+        ('系统运维|运维工程|devops|网络工程|网络系统|云计算','网络与运维'),
+        ('高精地图|智能座舱|自动驾驶','智能汽车'),
+        ('数据开发|大数据|数据仓库','数据工程'),('数据分析|数据运营','数据分析'),('数据生产|数据平台|数据工程|数采|数据采集','数据工程'),
+        ('智能体|agent','AI 智能体'),('嵌入式|固件|embedded|firmware','嵌入式软件'),
+        ('视觉|感知|图像','视觉感知'),('语音|音频','语音技术'),
+        ('后端|服务端|后台|backend','后端开发'),('全栈','全栈开发'),('前端|frontend','前端开发'),
+        (r'机器人|具身|\bvla\b','机器人'),('芯片|半导体|器件|集成电路|FPGA','芯片与器件'),
+        ('硬件|电子研发','硬件研发'),('大模型|llm|genai','大模型应用'),
+        (r'解决方案|应用工程师|field application|\bae工程师','应用工程'),
+        ('算法|人工智能|(?<![a-z])AI(?![a-z])','算法与 AI 应用'),('开发|软件|linux|software','软件开发')]
     topic=next((v for rx,v in topics if re.search(rx,title,re.I)),role)
-    if topic=='其他方向':topic=''
+    if topic=='其他方向':
+        topic=next((v for rx,v in topics if re.search(rx,text[:600],re.I)),'其他研发' if '研发' in title else '方向待核实')
+    topic={'嵌入式与固件':'嵌入式软件'}.get(topic,topic)
     if x.get('titleOnly') or not text:
         return dict(topic=topic,work='仅有职位名称，具体职责待确认')
     head=re.search(r'(?:岗位职责|工作职责|职位职责|工作内容|实习内容|职责描述|岗位描述|职位描述|responsibilities)\s*[：:]?',text,re.I)
@@ -442,7 +453,7 @@ def report(db,rows):
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
         clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
-        fits[x['id']]=dict(brief=short_jd(x,role),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        fits[x['id']]=dict(brief=short_jd(x,role),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]

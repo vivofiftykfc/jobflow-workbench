@@ -22,3 +22,6 @@
 !/docs/images/follow.png
 !/docs/images/versions.png
 !/docs/images/portfolio.png
+!/scripts/local_map.py
+!/scripts/build_map.mjs
+!/scripts/extract_map.py

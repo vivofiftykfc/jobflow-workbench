@@ -1,5 +1,6 @@
 """Local job discovery and application ledger. Python 3.10+, standard library."""
 import argparse
+import local_map
 import local_tools as local
 import portfolio
 import datetime as dt
@@ -265,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -273,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self.server.host:
             return self.send({},403)
+        if self.path.startswith("/map/"):
+            folder = Path(self.server.db.execute("PRAGMA database_list").fetchone()[2]).parent
+            return local_map.serve(self, folder)
         if self.path == "/":
             return self.send(Path(__file__).with_name("index.html").read_bytes().replace(b"/*LOCAL*/",Path(__file__).with_name("local.js").read_bytes()).replace(b"/*PORTFOLIO*/",Path(__file__).with_name("portfolio.js").read_bytes()).replace(b"__TOKEN__",TOKEN.encode()))
         if self.path == "/state" and self.headers.get("X-Jobflow") == TOKEN:

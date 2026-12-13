@@ -156,9 +156,47 @@ python -X utf8 -m unittest discover -s tests -v
 | 操作 | 结果 |
 | --- | --- |
 | **排除该岗位** | 从候选列表隐藏这条链接，再次刷新仍然有效。点 **已排除 → 恢复岗位** 可以撤销，材料和进度保留。 |
-| **我的位置** | 默认天安门。搜索地铁站，拖动、缩放后点选位置并保存。首次加载从高德下载北京全市站点，之后使用缓存。站点连线只供定位参考。 |
+| **我的位置** | 默认天安门。安装离线底图后可搜索北京地铁站、道路、地标，点击或拖动图钉选点。未安装时可手填 GCJ-02 经纬度。 |
 | **招聘来源 → Workday** | 填写 `nvidia`、`kla`、`microchip`、`hpe` 或 `broadcom`，查询北京实习。接口限流或失败时保留原有记录。 |
 | **实习僧同步** | 可选功能。独立窗口中由本人登录，保留投递记录页。同步面板展示岗位和原始状态，已收录的同一岗位也会显示最新进度。 |
+
+### 标签筛选与推荐顺序
+
+点 **全部方向、全部筛选、全部企业** 可搜索并勾选多项。同列任一选中即可，跨列同时满足。菜单计数会随其他列和搜索词更新。方向来自标题和岗位描述，技能取自岗位要求。默认按星级、总分、已知权重、日薪下限降序排列。
+
+| 项目 | 权重 | 依据 |
+| --- | ---: | --- |
+| 个人匹配 | 30 | 已确认的实践覆盖技术要求的比例 |
+| 薪资与福利 | 20 + 5 | 本库日薪下限百分位、职位明示补贴 |
+| 出勤与负担 | 15 | 出勤天数、排班冲突、倒班等用工信号 |
+| 岗位发展 | 15 | 带教、独立交付、上线和转正等线索 |
+| 行业发展 | 5 | 本机记录的行业前景评价，缺少行业信息时按方向记录。本库企业数仅供参考 |
+| 公司评价 | 10 | 在岗位详情手动记录，限当前浏览器，同名公司共用 |
+
+未核实项按一半权重暂估。已知权重不足 45% 或排班信息矛盾最高 59 分，明确条件冲突最高 39 分。每 20 分升一星，80 分起五星。未披露的实际工时、团队口碑与转正名额仍需确认。
+
+### 北京离线地图
+
+[Leaflet](https://leafletjs.com/) 与 [Protomaps](https://github.com/protomaps/protomaps-leaflet) 从本机读取矢量瓦片和地点索引。数据来自 [Geofabrik 北京提取包](https://download.geofabrik.de/asia/china/beijing.html)，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，遵循 ODbL。地点覆盖和精度取决于原始数据，地图不提供路线规划。
+
+可选安装需要 Python 3.10+、Node.js 24+ 和 npm。在仓库根目录用 PowerShell 执行一次，首次下载及构建需要联网和足够内存。
+
+```powershell
+$src = (Resolve-Path scripts).Path
+$homeDir = if ($env:JOBFLOW_HOME) { $env:JOBFLOW_HOME } else { Join-Path $HOME ".jobflow-local" }
+$maps = Join-Path $homeDir "map-build"
+New-Item -ItemType Directory -Force $maps | Out-Null
+Copy-Item "$src/extract_map.py","$src/build_map.mjs" $maps
+Push-Location $maps
+python -m pip install osmium==4.4.0
+npm install --ignore-scripts --no-audit --no-fund leaflet@1.9.4 protomaps-leaflet@5.1.0 geojson-vt@4.0.3 vt-pbf@3.1.3 coordtransform@2.1.2
+Invoke-WebRequest https://download.geofabrik.de/asia/china/beijing-latest.osm.pbf -OutFile beijing.osm.pbf
+python extract_map.py
+node --max-old-space-size=6144 build_map.mjs
+Pop-Location
+```
+
+构建时将 WGS84 转为 GCJ-02 以兼容旧选点。地图就绪后刷新页面，搜索与选点均在本机完成，点击保存才写入当前浏览器。构建目录、位置与公司评分均不随仓库分发。
 
 ### 选装实习僧同步
 
