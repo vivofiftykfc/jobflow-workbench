@@ -101,6 +101,30 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(result["fits"]["0"]["label"],"条件冲突")
         self.assertFalse(result["salary"]["n"])
 
+    def test_brief_is_local_and_requires_acceptance(self):
+        p=w.portfolio
+        def call(op,**kw):return p.action(self.db,dict(op=op,**kw))
+        self.assertIn("problem",call("generateBrief"))
+        doc=call("add",kind="个人描述",name="PRIVATE_NAME",text="PRIVATE_BODY")
+        call("review",key=doc["id"],notes="PRIVATE_BODY 用 Python 开发工具",confirmed=True)
+        reply=dict(focus="开发工具",strength="熟悉 Java",next="补测试")
+        with patch.object(p,"loopback",side_effect=[
+            {"models":[dict(name="demo",size=1000)]},{"response":w.json.dumps(reply)}]) as model:
+            preview=call("generateBrief")
+            self.assertNotIn("Java",preview["preview"]["strength"])
+            prompt=model.call_args.args[1]["prompt"]
+            self.assertIn("Python",prompt)
+            self.assertNotIn("PRIVATE",prompt)
+        self.assertIsNone(call("list")["brief"])
+        call("saveBrief",**preview)
+        self.assertEqual(call("list")["brief"]["focus"],reply["focus"])
+        with patch.object(p,"loopback",side_effect=OSError):
+            self.assertIn("problem",call("generateBrief"))
+        self.assertIsNotNone(call("list")["brief"])
+        call("review",key=doc["id"],notes="修改了材料",confirmed=False)
+        self.assertIsNone(call("list")["brief"])
+        self.assertIn("problem",call("saveBrief",**preview))
+
     def test_new_database(self):
         for key in ("jobs","feeds","versions","events"):
             self.assertFalse(w.state(self.db)[key])

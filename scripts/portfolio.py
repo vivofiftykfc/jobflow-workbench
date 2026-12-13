@@ -1,4 +1,4 @@
-"""Evidence vault. No network, external commands, macros, or archive extraction."""
+"""Evidence vault. Optional loopback model, no external services or code execution."""
 import base64
 from collections import Counter, defaultdict
 import datetime as dt
@@ -53,6 +53,8 @@ def init(db):
     CREATE TABLE IF NOT EXISTS evidence(
       id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,name TEXT,url TEXT,filename TEXT,
       digest TEXT,raw BLOB,original TEXT,notes TEXT,confirmed INTEGER,stamp TEXT);
+    CREATE TABLE IF NOT EXISTS profile_brief(
+      id INTEGER PRIMARY KEY, fingerprint TEXT, body TEXT, stamp TEXT);
     CREATE TABLE IF NOT EXISTS fit_settings(id INTEGER PRIMARY KEY,body TEXT);
     CREATE TABLE IF NOT EXISTS fit_drafts(
       id INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT,label TEXT,body TEXT,refs TEXT,stamp TEXT);
@@ -105,12 +107,92 @@ def settings(db):
     return json.loads(row[0]) if row else {}
 
 
+def brief_key(db):
+    rows=db.execute('SELECT id,notes FROM evidence WHERE confirmed=1 ORDER BY id').fetchall()
+    return hashlib.sha256(json.dumps([tuple(r) for r in rows]).encode()).hexdigest()
+
+
+def read_brief(db):
+    r=db.execute('SELECT * FROM profile_brief WHERE id=1').fetchone()
+    if not r or r['fingerprint']!=brief_key(db):
+        return None
+    return dict(**json.loads(r['body']),stamp=r['stamp'])
+
+
+def loopback(path,body=None):
+    from http.client import HTTPConnection
+    client=HTTPConnection('127.0.0.1',11434,timeout=90 if body else 3)
+    try:
+        client.request('POST' if body else 'GET',path,json.dumps(body).encode() if body else None,
+                       {'Content-Type':'application/json'})
+        res=client.getresponse()
+        if res.status!=200:
+            raise ValueError()
+        return json.loads(res.read(1000000))
+    finally:
+        client.close()
+
+
+def generate_brief(db):
+    fingerprint=brief_key(db)
+    summary=report(db,[])
+    if not summary['practice']:
+        return dict(problem='请先确认一条包含技术、实际任务和结果的个人描述。')
+    # Send only fixed vocabulary from the local classifier. Never pass free text.
+    tags={'有实践':[a['skill'] for a in summary['practice']],
+          '有验证线索':[a['skill'] for a in summary['practice'] if a['measured']],
+          '仅提及':summary['mentions']}
+    practice=set(tags['有实践'])
+    if {'嵌入式','计算机视觉','模型部署'}<=practice:
+        tags['首选方向']='端侧视觉部署及嵌入式应用'
+        tags['验证建议']='用已有视觉项目对比各阶段耗时，记录板卡、分辨率、帧率和延迟'
+    fields=['focus','strength','next']
+    try:
+        models=[m for m in loopback('/api/tags')['models'] if 0<m.get('size',0)<9000000000
+                and not m.get('remote_host') and not m.get('remote_model')
+                and not re.search('cloud|embed|vision-only',m['name'],re.I)]
+        if not models:
+            raise ValueError()
+        name=max(models,key=lambda m:m['size'])['name']
+        prompt=('写三句简短的中文实习求职建议。只用给出的技能标签，勿编造项目、熟练度、薪资或录用概率。'
+                'focus 只给一项最值得投的具体岗位和一个相邻方向。strength 用两三项有实践的技能解释优势。'
+                'next 给出具体的项目验证步骤。优先使用首选方向和验证建议。只给建议，不推测做过的任务，避免入门练习。每句不超过45字。'
+                +json.dumps(tags,ensure_ascii=False))
+        schema=dict(type='object',required=fields,properties={k:dict(type='string') for k in fields})
+        response=loopback('/api/generate',dict(model=name,prompt=prompt,stream=False,think=False,
+            keep_alive='1m',format=schema,options=dict(temperature=0.15,num_predict=380,num_ctx=2048)))
+        result=json.loads(response['response'])
+        if any(not isinstance(result[k],str) or not 2<=len(result[k].strip())<=100 for k in fields):
+            raise ValueError()
+        # Do not present unsupported skill names as demonstrated strengths.
+        if skills(result['strength'])-practice:
+            result['strength']='已有实践描述支持的技能包括'+'、'.join(tags['有实践'][:4])+'。'
+        return dict(preview={k:result[k].strip() for k in fields},keyHash=fingerprint)
+    except (OSError,KeyError,ValueError,TypeError):
+        return dict(problem='本机模型暂不可用。请检查 Ollama 是否运行并已安装本地文本模型。原评价保留。')
+
+
+def store_brief(db,body,fingerprint):
+    if fingerprint!=brief_key(db):
+        return dict(problem='资料已变化，请重新评价。')
+    fields={k:body[k].strip() for k in ('focus','strength','next')}
+    if not all(1<=len(x)<=120 for x in fields.values()):
+        raise ValueError()
+    db.execute('INSERT OR REPLACE INTO profile_brief VALUES(1,?,?,?)',
+               (fingerprint,json.dumps(fields,ensure_ascii=False),dt.datetime.now().isoformat(timespec='minutes')))
+    return dict(ok=True)
+
+
 def action(db,data):
     op=data['op']
     key=int(data.get('key') or 0)
     now=dt.datetime.now().isoformat(timespec='seconds')
+    if op=='generateBrief':
+        return generate_brief(db)
+    if op=='saveBrief':
+        return store_brief(db,data['preview'],data['keyHash'])
     if op=='list':
-        return dict(items=[dict(r) for r in db.execute('SELECT id,kind,name,url,filename,confirmed,stamp,length(original) AS size FROM evidence ORDER BY stamp DESC,id DESC')],
+        return dict(brief=read_brief(db),items=[dict(r) for r in db.execute('SELECT id,kind,name,url,filename,confirmed,stamp,length(original) AS size FROM evidence ORDER BY stamp DESC,id DESC')],
                     settings=settings(db),drafts=[dict(r) for r in db.execute('SELECT id,job,label,stamp FROM fit_drafts ORDER BY id DESC')])
     if op=='settings':
         cfg={k:int(data[k]) if data.get(k) else None for k in ('days','months','pay','year','base')}
@@ -149,8 +231,11 @@ def action(db,data):
     elif op=='review':
         notes=data['notes'].strip()
         if (data['confirmed'] and not notes) or len(notes)>CAP:raise ValueError()
+        db.execute('DELETE FROM profile_brief WHERE EXISTS(SELECT 1 FROM evidence WHERE id=? AND (confirmed!=? OR (confirmed=1 AND notes!=?)))',
+                   (key,int(data['confirmed'] is True),notes))
         db.execute('UPDATE evidence SET notes=?,confirmed=?,stamp=? WHERE id=?',(notes,int(data['confirmed'] is True),now,key))
     elif op=='delete':
+        db.execute('DELETE FROM profile_brief WHERE EXISTS(SELECT 1 FROM evidence WHERE id=? AND confirmed=1)',(key,))
         db.execute('DELETE FROM evidence WHERE id=?',(key,))
     elif op=='draft':
         if not data['body'].strip() or len(data['body'])>180000:raise ValueError()

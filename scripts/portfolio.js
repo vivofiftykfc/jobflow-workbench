@@ -37,13 +37,48 @@ const portfolioUI=(()=>{
  }
  async function changed(tab=0){editOpen=false;await reload();await open(tab)}
  const submit=t=>'<div class="pbar stickySave"><button class="main" type="submit">'+t+'</button></div>'
+ portfolioStyle.textContent+='#portfolio .briefPanel{background:#f1f6f3;padding:14px 18px;border-left:3px solid #176752;margin-bottom:18px}#portfolio .briefPanel h3{margin:0}#portfolio .briefPanel .pbar{justify-content:space-between}#portfolio .briefPanel button{padding:4px 10px;font-size:13px}#portfolio .briefPanel p{display:grid;grid-template-columns:5em 1fr;gap:8px;line-height:1.6}#portfolio .briefPanel p b{font-weight:500;color:#47675b}#portfolio .briefPanel small{margin-top:8px}@media(max-width:540px){#portfolio .briefPanel p{display:block}#portfolio .briefPanel p b{display:block}}'
+ let pendingBrief=null
+ function briefPanel(preview=null){
+   const v=preview||data.brief
+   const rows=v?[['建议主投',v.focus],['你的优势',v.strength],['优先补强',v.next]].map(([label,text])=>'<p><b>'+label+'</b><span>'+esc(text)+'</span></p>').join(''):'<p style="display:block">'+(D.portfolio.practice.length?'根据已核对的实践和技能，生成三句求职建议。':'先核对一份包含技术实践的个人描述，即可生成求职建议。')+'</p>'
+   const actions=preview?button('保留原样','discardBrief()')+button('采用新评价','acceptBrief()',true):D.portfolio.practice.length?button(v?'重新评价':'生成评价','refreshBrief()'):''
+   return '<section class="briefPanel" id="briefPanel"><div class="pbar"><h3>AI 精简评价'+(preview?' · 预览':'')+'</h3><div id="briefActions">'+actions+'</div></div>'+rows+'<small id="briefHint" role="status">'+(v?.stamp?esc(v.stamp.slice(0,10))+'　·　':'')+'刷新仅使用本机模型和技能标签。'+(preview?'采用后才会替换原评价。':'')+'</small></section>'
+ }
+ function discardBrief(){
+   pendingBrief=null
+   el('briefPanel').outerHTML=briefPanel()
+ }
+ async function refreshBrief(){
+   const hint=el('briefHint'),btn=el('briefActions').querySelector('button')
+   btn.disabled=true;hint.textContent='本机模型正在分析技能，原评价已保留…'
+   try{
+     const r=await api('generateBrief')
+     if(!hint.isConnected||!portfolioBox.open)return
+     if(r.problem){hint.textContent=r.problem;return}
+     pendingBrief=r
+     el('briefPanel').outerHTML=briefPanel(r.preview)
+   }catch{hint.textContent='本机生成失败，原评价已保留。'}
+   finally{btn.disabled=false}
+ }
+ async function acceptBrief(){
+   if(!pendingBrief)return
+   const hint=el('briefHint')
+   try{
+     const result=await api('saveBrief',pendingBrief)
+     if(result.problem){hint.textContent=result.problem;return}
+     pendingBrief=null
+     data=await api('list')
+     if(hint.isConnected)el('briefPanel').outerHTML=briefPanel()
+   }catch{hint.textContent='保存失败，请重试。'}
+ }
  async function open(tab=0){
    if(!leave())return
    data=await api('list')
    if(tab===1)return evaluation()
    if(tab===2)return settings()
    if(tab===3)return frame(3,'<small>在岗位详情选择「按资料改简历」，每次保存都会新增版本。</small>'+data.drafts.map(d=>'<div class="pentry pbar"><strong>'+esc(d.label)+'</strong><small>'+esc(d.stamp.replace('T',' '))+'</small>'+button('查看与另存','showDraft('+d.id+')')+button('删除','remove('+d.id+',true)')+'</div>').join(''))
-   frame(0,'<div class="pbar">'+button('添加资料','add()',true)+'<small>'+data.items.length+' 份资料 · 已确认 '+D.portfolio.reviewed+' 份 · 仅保存在本机</small></div><p>原件与个人描述分开保存。确认自己做过的部分后，所有岗位会重新评估。</p>'+
+   frame(0,briefPanel()+'<div class="pbar">'+button('添加资料','add()',true)+'<small>'+data.items.length+' 份资料 · 已确认 '+D.portfolio.reviewed+' 份 · 仅保存在本机</small></div><p>原件与个人描述分开保存。确认自己做过的部分后，所有岗位会重新评估。</p>'+
     (data.items.map(r=>'<div class="pentry"><div class="pbar"><b>'+esc(r.name)+'</b><span class="'+(r.confirmed?'pmark':'pwarn')+'">'+(r.confirmed?'已确认':'待核对')+'</span>'+(data.settings.base===r.id?' · 默认简历':'')+'</div><small>'+esc(r.kind)+' · '+esc(r.filename||r.url||'文字资料')+' · '+(r.size?r.size+' 字':'需手动补充文字')+'</small><div class="pbar">'+button('查看与核对','read('+r.id+')')+(r.filename?button('下载原件','download('+r.id+')'):'')+button('删除','remove('+r.id+')')+'</div></div>').join('')||'<div class="pentry">先添加一份原始简历，再按项目补充源码、证书或成果说明。没有简历也可以从个人描述开始。</div>'))
  }
  function add(){
@@ -106,7 +141,7 @@ const portfolioUI=(()=>{
  }
  function evaluation(){
    const p=D.portfolio
-   frame(1,'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
+   frame(1,briefPanel()+'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
     '<h3>技术实践</h3><small>按已确认描述中的技术词和实践动作归类，来源份数不代表熟练度。未经确认的原文不计入。</small>'+
     (p.practice.map(x=>'<div class="pentry"><div class="pbar"><b>'+esc(x.skill)+'</b><small>'+x.n+' 份资料中有实践描述 · '+(x.measured?'含验证线索':'建议补充验证结果')+'</small>'+refButton(x.source)+'</div>'+esc(x.source.line)+'</div>').join('')||'<p>还没有实践描述。请在资料中补上个人任务、技术和结果。</p>')+
     '<p>仅提到，缺少实践说明 · '+join(p.mentions)+'</p><h3>岗位方向与日薪</h3><p>'+pay(p.salary)+'</p><small>只统计当前候选库里有实践证据覆盖至少六成主要技术词、未发现明确冲突的岗位。按日薪下限统计，仅供比较，不推算录用概率或个人报价。</small>'+
@@ -187,5 +222,5 @@ const portfolioUI=(()=>{
    window.addEventListener('afterprint',()=>{document.body.classList.remove('printPortfolio');out.remove();portfolioBox.showModal()},{once:true})
    window.print()
  }
- return {open,close,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
+ return {open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()
