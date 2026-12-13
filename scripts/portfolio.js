@@ -17,7 +17,8 @@ function abilityPanel(raw){
   const related=t.level<t.target&&t.near.length?'可迁移经验 · '+t.near.join('、'):''
   return '<div class="skillLine"><strong>'+e(t.area)+'</strong>　'+e(item?.manual===0?'尚未掌握':levels[t.level])+' → 岗位需要'+e(levels[t.target])+
    (t.level>=t.target?'　✓':'')+'<small>岗位依据 · '+e(t.clause)+'</small>'+
-   (item?.manual!=null?'<small>自评更新于 '+e(item.date)+'</small>':'')+
+   '<button type="button" class="editAbility" onclick="portfolioUI.baseline(\''+e(encodeURIComponent(t.area))+'\')">修正</button>'+
+   (item?.manual!=null?'<small>自评优先 · '+e(item.date)+'</small>':'')+
    (proof?'<small>'+e(proof.name)+' · '+e(proof.line)+'</small>':'')+
    (related?'<small>'+e(related)+'</small>':'')+'</div>'
  }).join('')
@@ -203,7 +204,7 @@ const portfolioUI=(()=>{
  const esc=safeText
  const el=id=>document.getElementById(id)
  const types=['原始简历','个人描述','项目材料','网站介绍','证书与证明','源代码']
- const tabs=['资料库','技术与岗位评估','求职条件','简历草稿']
+ const tabs=['资料库','技术与岗位评估','求职条件','简历草稿','基础能力']
  let data,editOpen=false,jobRef=null
  const api=(op,args={})=>localAPI({...args,action:'portfolio',op})
  const fit=id=>D.portfolio?.fits[id]
@@ -268,6 +269,7 @@ const portfolioUI=(()=>{
    }catch{hint.textContent='保存失败，请重试。'}
  }
  async function open(tab=0){
+   if(tab===4)return baseline()
    if(!leave())return
    data=await api('list')
    if(tab===1)return evaluation()
@@ -325,7 +327,7 @@ const portfolioUI=(()=>{
  function tag(id){
    const f=fit(id)
    if(!f)return ''
-   const ratio=f.label==='条件冲突'?0:f.count&&D.portfolio.reviewed?f.hit.length/f.count:null
+   const ratio=f.label==='条件冲突'?0:f.count&&D.portfolio.hasAssessment?f.covered/f.count:null
    const color=ratio===null?[92,105,111]:[31+Math.round(147*ratio),93-Math.round(43*ratio),175-Math.round(121*ratio)]
    const rgb=color.join(',')
    return '<span class="fitTag" title="低匹配为蓝，高匹配为红。条件冲突按低匹配显示，灰色表示待评估" style="color:rgb('+rgb+');border-color:rgba('+rgb+',.32);background:rgba('+rgb+',.08)">'+badge(id)+'</span>'
@@ -376,32 +378,60 @@ const portfolioUI=(()=>{
  function pay(s){
    return s.total+' 个优先岗位 · '+s.n+' 个披露日薪 · '+(s.p50?'日薪起点中位数 '+s.p50+' 元'+(s.band?' · 中间一半约 '+s.band[0]+'–'+s.band[1]+' 元':''):'样本不足 3 个，暂不估价')
  }
- function learning(p){
-   if(!p.knowledge)return ''
-   const sorted=Object.entries(p.knowledge).sort((a,b)=>b[1].current-a[1].current)
-   const row=([k,x])=>'<div class="knowledgeRow"><div class="pbar"><b>'+esc(k)+'</b><select aria-label="'+esc(k)+' 学习状态" data-area="'+esc(k)+'"><option value="">推测 · '+esc(p.levels[x.estimated])+'</option>'+
-    p.levels.map((n,i)=>'<option '+(x.manual===i?'selected':'')+' value="'+i+'">'+(i?n:'尚未掌握')+'</option>').join('')+'</select>'+
-    (x.date?'<small>'+esc(x.date)+' 自评</small>':'')+'</div>'+(x.source?'<small>'+esc(x.source.name)+' · '+esc(x.source.line)+'</small>':'')+'</div>'
-   return '<form id="pform"><h3>知识掌握与学习进度</h3><small>根据已确认经历推测。同一经历重复出现不加分，课程或技能清单只算接触。自评优先，改回推测即可取消。自评仅用于判断上手难度，不写入简历。</small>'+
-    sorted.filter(([,x])=>x.estimated||x.manual!=null).map(row).join('')+
-    '<details><summary>补充尚无记录的技能</summary>'+sorted.filter(([,x])=>!x.estimated&&x.manual==null).map(row).join('')+'</details>'+submit('保存学习状态并重新判断')+'</form>'
+ portfolioStyle.textContent+=
+  '#portfolio .baseTools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 0}#portfolio .baseTools input{flex:2;min-width:160px;width:auto}#portfolio .baseTools select{flex:1;width:auto}#portfolio .knowledgeRow select{margin:0}#portfolio .knowledgeRow b{flex:1}#portfolio .knowledgeRow summary{font-size:13px;color:#526761;cursor:pointer;margin-top:5px}.skillLine .editAbility{margin-left:10px;padding:2px 8px;font-size:12px}.knowledgeRow.changed{background:#edf7f3}.knowledgeRow[hidden]{display:none!important}#portfolio .baseFoot{justify-content:space-between;background:white;padding:10px 0}'
+ function baseline(encoded='',saved=''){
+   if(!leave())return
+   const p=D.portfolio
+   if(!p?.knowledge)return
+   const query=decodeURIComponent(encoded)
+   const sorted=Object.entries(p.knowledge).sort((a,b)=>Number(b[1].manual!=null)-Number(a[1].manual!=null)||b[1].current-a[1].current||a[0].localeCompare(b[0],'zh'))
+   const row=([k,x])=>'<div class="knowledgeRow"><div class="pbar"><b>'+esc(k)+'</b><small>系统推测 · '+esc(p.levels[x.estimated])+'</small><select aria-label="'+esc(k)+' 学习状态" data-area="'+esc(k)+'"><option value="">沿用推测</option>'+
+    p.levels.map((n,i)=>'<option '+(x.manual===i?'selected':'')+' value="'+i+'">'+(i?n:'尚未掌握')+'</option>').join('')+'</select></div>'+
+    (x.source?'<details><summary>推测依据 · '+esc(x.source.name)+'</summary>'+esc(x.source.line)+'</details>':'')+
+    (x.date?'<small>自评 · '+esc(x.date)+'</small>':'')+'</div>'
+   frame(4,'<form id="pform"><h3>基础能力</h3><small>自评优先。暂无依据表示资料不足。选择「沿用推测」可以撤销自评。自评只在本机参与匹配，不会写进简历。</small>'+
+    '<div class="baseTools"><input type="search" id="baseSearch" aria-label="搜索技能" placeholder="搜索技能，例如 Git、Linux" value="'+esc(query)+'"><select id="baseFilter" aria-label="筛选基础能力"><option value="">全部技能</option><option value="manual">已自评</option><option value="auto">尚未自评</option><option value="unknown">暂无依据</option><option value="dirty">本次修改</option></select></div>'+
+    '<small id="baseCount"></small>'+sorted.map(row).join('')+
+    '<div class="pbar stickySave baseFoot"><small role="status" id="baseState">'+esc(saved)+'</small><button class="main" type="submit">保存并重新评估</button></div></form>')
+   const fields=[...portfolioBox.querySelectorAll('[data-area]')]
+   const value=field=>field.value===''?null:Number(field.value)
+   const dirty=field=>value(field)!==p.knowledge[field.dataset.area].manual
+   function filter(){
+    const term=el('baseSearch').value.trim().toLowerCase(),mode=el('baseFilter').value
+    let shown=0
+    for(const field of fields){
+     const k=field.dataset.area,x=p.knowledge[k],item=field.closest('.knowledgeRow')
+     item.hidden=!k.toLowerCase().includes(term)||(mode==='manual'&&value(field)==null)||(mode==='auto'&&value(field)!=null)||(mode==='unknown'&&(x.estimated||value(field)!=null))||(mode==='dirty'&&!dirty(field))
+     item.classList.toggle('changed',dirty(field))
+     if(!item.hidden)shown++
+    }
+    el('baseCount').textContent='显示 '+shown+' / '+fields.length+' 项　·　已自评 '+fields.filter(f=>value(f)!=null).length+' 项'
+   }
+   portfolioBox.oninput=ev=>{
+    filter()
+    editOpen=fields.some(dirty)
+    if(ev.target.dataset.area)el('baseState').textContent=editOpen?'有 '+fields.filter(dirty).length+' 项待保存':'没有待保存的修改'
+   }
+   filter()
+   bind(async()=>{
+    const values=Object.fromEntries(fields.filter(dirty).map(f=>[f.dataset.area,value(f)]))
+    if(!Object.keys(values).length){el('baseState').textContent='没有待保存的修改';return}
+    const current=el('baseSearch').value
+    await api('studyLevels',{values})
+    editOpen=false
+    await reload()
+    await intentUI.sync()
+    if(portfolioBox.open&&fields[0]?.isConnected)baseline(encodeURIComponent(current),'已保存，岗位评估已更新')
+   })
  }
  function evaluation(){
    const p=D.portfolio
-   frame(1,learning(p)+briefPanel()+'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
+   frame(1,'<div class="pbar">'+button('调整基础能力','open(4)',true)+'<small>已自评 '+Object.values(p.knowledge||{}).filter(x=>x.manual!=null).length+' 项 · 自评优先于材料推测</small></div>'+briefPanel()+'<div class="pbar">'+button('补充资料','add()')+button('调整求职条件','open(2)')+'</div>'+
     '<h3>技术实践</h3><small>按已确认描述中的技术词和实践动作归类，来源份数不代表熟练度。未经确认的原文不计入。</small>'+
     (p.practice.map(x=>'<div class="pentry"><div class="pbar"><b>'+esc(x.skill)+'</b><small>'+x.n+' 份资料中有实践描述 · '+(x.measured?'含验证线索':'建议补充验证结果')+'</small>'+refButton(x.source)+'</div>'+esc(x.source.line)+'</div>').join('')||'<p>还没有实践描述。请在资料中补上个人任务、技术和结果。</p>')+
-    '<p>仅提到，缺少实践说明 · '+join(p.mentions)+'</p><h3>岗位方向与日薪</h3><p>'+pay(p.salary)+'</p><small>只统计当前候选库里有实践证据覆盖至少六成主要技术词、未发现明确冲突的岗位。按日薪下限统计，仅供比较，不推算录用概率或个人报价。</small>'+
-    p.routes.filter(r=>r.salary.total||r.hit.some(k=>!['Python','SQL','Git','Linux','C++','C语言','Excel'].includes(k))).map(r=>'<div class="pentry"><b>'+esc(r.name)+'</b> · '+(r.hit.length?'有实践依据':'待补实践')+'<p>已体现 '+join(r.hit)+'　可补充 '+join(r.gaps)+'</p><small>'+pay(r.salary)+'</small><div class="pbar">'+r.examples.map(x=>button(x.label,'jump('+JSON.stringify(x.id).replaceAll('"','&quot;')+')')).join('')+'</div></div>').join(''))
-   if(p.knowledge)bind(async()=>{
-    const values={}
-    for(const el of portfolioBox.querySelectorAll('[data-area]')){
-     const value=el.value===''?null:Number(el.value)
-     if(p.knowledge[el.dataset.area].manual!==value)values[el.dataset.area]=value
-    }
-    await api('studyLevels',{values})
-    await changed(1);await intentUI.sync()
-   })
+    '<p>仅提到，缺少实践说明 · '+join(p.mentions)+'</p><h3>岗位方向与日薪</h3><p>'+pay(p.salary)+'</p><small>只统计当前候选库里自评和实践记录覆盖至少六成主要技术词、未发现明确冲突的岗位。按日薪下限统计，仅供比较，不推算录用概率或个人报价。</small>'+
+    p.routes.filter(r=>r.salary.total||r.hit.some(k=>!['Python','SQL','Git','Linux','C++','C语言','Excel'].includes(k))).map(r=>'<div class="pentry"><b>'+esc(r.name)+'</b> · '+(r.hit.length?'有相关能力':'待补充')+'<p>能力覆盖 '+join(r.hit)+'　可补充 '+join(r.gaps)+'</p><small>'+pay(r.salary)+'</small><div class="pbar">'+r.examples.map(x=>button(x.label,'jump('+JSON.stringify(x.id).replaceAll('"','&quot;')+')')).join('')+'</div></div>').join(''))
  }
  function jump(id){
    close()
@@ -413,11 +443,12 @@ const portfolioUI=(()=>{
  }
  function badge(id){
    const f=fit(id)
-   return f?esc(f.label)+(D.portfolio.reviewed&&f.count?' · '+f.hit.length+'/'+f.count:''):''
+   return f?esc(f.label)+(D.portfolio.hasAssessment&&f.count?' · '+f.covered+'/'+f.count:''):''
  }
  function advice(f){
    const a=[]
    if(!D.portfolio.reviewed)return ['先添加原始简历或项目资料，确认个人贡献后再查看逐岗建议。']
+   if(f.self_ok?.length)a.push('已确认会用 '+join(f.self_ok)+'。若要写进简历，请补充具体使用场景。')
    if(f.issues.length)a.push('先确认限制能否放宽，简历如实写明可到岗条件。')
    if(f.refs.length)a.push('把「'+f.refs[0].name+'」中涉及 '+f.refs[0].keys.join('、')+' 的工作放在相关经历前部，补上验证方法和可公开的结果。')
    if(f.thin.length)a.push('为 '+f.thin.slice(0,4).join('、')+' 各补一个实际任务，说明你负责的模块、工具和结果。')
@@ -430,14 +461,17 @@ const portfolioUI=(()=>{
    const f=fit(id)
    if(!f)return ''
    return '<div class="fitBlock">'+abilityPanel(f.readiness)+'<details><summary><b>个人匹配　</b>'+tag(id)+'</summary>'+button('我的资料','open()')+
-    (!D.portfolio.reviewed?'<p>请先核对一份资料。未提供的技能不作为能力不足处理。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
+    (f.self_ok?.length?'<p>自评已达要求 · '+join(f.self_ok)+'</p>':'')+
+    (f.self_gap?.length?'<p>自评与要求有差距 · '+join(f.self_gap)+'</p>':'')+
+    button('修正基础能力','open(4)')+
+    (!D.portfolio.hasAssessment?'<p>请先核对资料或填写自评。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
     (f.bonus.length?'<small>加分线索 · '+join(f.bonus)+'</small>':'')+
     f.issues.map(t=>'<p class="pwarn">'+esc(t)+'</p>').join('')+
     '</details><details><summary><b>简历怎么改</b></summary>'+advice(f).map(t=>'<p>'+esc(t)+'</p>').join('')+
     (f.verify.length?'<p>还需核实 · '+join(f.verify)+'</p>':'')+
     (f.clauses.length?'<details><summary>查看对应的 JD 片段</summary>'+f.clauses.map(c=>'<p>'+esc(c)+'</p>').join('')+'</details>':'')+
     (f.refs.length?'<details><summary>查看匹配原句与来源（'+f.refs.length+'）</summary>'+f.refs.map(r=>'<p>'+refButton(r)+' '+esc(r.line)+'</p>').join('')+'</details>':'')+
-    '<small>比例表示有实践证据的技术词数 / 识别到的主要技术词数。请人工核对必选和加分要求。</small><div class="pbar">'+button('按资料改简历','compose()',true)+button('技术与日薪','open(1)')+'</div></details></div>'
+    '<small>比例包含符合要求的自评和未被自评覆盖的实践记录。请人工核对必选和加分要求。</small><div class="pbar">'+button('按资料改简历','compose()',true)+button('技术与日薪','open(1)')+'</div></details></div>'
  }
  function currentJob(){
    return Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):{...D.jobs[selected],id:selected}
@@ -478,7 +512,7 @@ const portfolioUI=(()=>{
    window.addEventListener('afterprint',()=>{document.body.classList.remove('printPortfolio');out.remove();portfolioBox.showModal()},{once:true})
    window.print()
  }
- return {wage,meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
+ return {baseline,wage,meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()
 const intentUI=(()=>{
  const esc=safeText,box=document.createElement('section')
@@ -594,7 +628,13 @@ const intentUI=(()=>{
    if(!r){active='';list()}
    else if(busy(r)){pendingEdit=true;$('itNotice').textContent='正在局部修改，关闭页面后仍会继续。'}
    else if(r.error)$('itNotice').textContent=r.error
-   else if(pendingEdit&&r.version!==version&&op==='List'){pendingEdit=false;await review(active,r.version)}
+   if(r&&$('itBody')?.querySelector('.itLeft .abilityPanel')){
+    const panel=$('itBody').querySelector('.itLeft .abilityPanel')
+    const expanded=panel.open
+    panel.outerHTML=abilityPanel(r.readiness)
+    $('itBody').querySelector('.itLeft .abilityPanel').open=expanded
+   }
+   if(r&&!busy(r)&&!r.error&&pendingEdit&&r.version!==version&&op==='List'){pendingEdit=false;await review(active,r.version)}
   }
   if(rows.some(busy))timer=setTimeout(()=>sync('List',{poll:true}).catch(warn),2200)
  }

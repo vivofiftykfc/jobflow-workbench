@@ -446,6 +446,7 @@ def report(db,rows):
             line=line.strip(' •-\t')
             if not line or re.search('未使用|不了解|不熟悉|没用过|计划学习|希望学习|尚未|正在学习|无经验|不会|待学习|不掌握|未掌握|从未',line):continue
             practice=re.search(r'实现|开发|负责|设计|优化|搭建|部署|维护|验证|排查|调试|完成|编写|构建|测试了|制作|改进|训练|复现|集成|分析了|built|designed|implemented|developed|deployed|improved',line,re.I)
+            if re.search(r'^编程开发|^专业技能|课程设计$|应用开发$|开发成员$|开发者$|负责人$',line):practice=False
             for k in skills(line):
                 if not practice:
                     weak.add(k)
@@ -458,6 +459,11 @@ def report(db,rows):
     weak-=proof.keys()
     have=set(proof)
     def evidence(k):return len(counts[k])
+    def manual(k):
+        area=mastery.ALIASES.get(k,k)
+        return knowledge.get(area,{}).get('manual')
+    adjusted={k for k in SKILLS if manual(k) is not None}
+    known=(have-adjusted)|{k for k in adjusted if manual(k)>=2}
     roles={k:[] for k in ROLES}
     suitable=[]
     fits={}
@@ -477,41 +483,46 @@ def report(db,rows):
             else:
                 if len(keys)>1 and re.search(r'任一|至少一|其中一|任选|或|\bor\b',part,re.I):
                     choices.append(' / '.join(sorted(keys)))
-                    preferred=sorted(keys,key=lambda k:(k not in have,k not in weak,k))[0]
+                    preferred=sorted(keys,key=lambda k:(k not in known,k not in weak,k))[0]
                     keys={preferred}
                 must.update(keys)
         extra-=must
         required=must or extra
-        good=sorted(required&have)
-        missing=sorted(required-have-weak)
-        thin=sorted(required&weak)
+        readiness=mastery.assess(x,knowledge,skills,holds)
+        targets={t['area']:t['target'] for t in readiness['tasks']}
+        overrides=required&adjusted
+        self_ok={k for k in overrides if manual(k)>=targets.get(mastery.ALIASES.get(k,k),2)}
+        good=sorted(required&have-overrides)
+        missing=sorted(required-have-weak-overrides)
+        thin=sorted((required&weak)-overrides)
+        covered=len(good)+len(self_ok)
         issues,verify=constraints(x,cfg)
-        ratio=len(good)/len(required) if required else 0
-        label=('条件冲突' if issues else '待补资料' if not docs else '需核对 JD' if not must or x.get('titleOnly')
-               else '优先了解' if ratio>=.6 else '部分匹配' if good else '证据不足')
+        ratio=covered/len(required) if required else 0
+        label=('条件冲突' if issues else '待补资料' if not docs and not adjusted else '需核对 JD' if not must or x.get('titleOnly')
+               else '优先了解' if ratio>=.6 else '部分匹配' if covered else '待提升' if overrides else '证据不足')
         if label=='优先了解':
             suitable.append(x)
             if role in roles:roles[role].append(x)
         ranked={}
-        for k in sorted((must|extra)&have):
+        for k in sorted((must|extra)&have&known):
             for ev in proof[k]:
                 ref=(ev['id'],ev['line'])
                 ranked.setdefault(ref,dict(ev,keys=[],weight=0))
                 ranked[ref]['keys'].append(k)
                 ranked[ref]['weight']+=2 if k in must else 1
         refs=sorted(ranked.values(),key=lambda v:-v['weight'])[:6]
-        clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good))[:4]
-        fits[x['id']]=dict(readiness=mastery.assess(x,knowledge,skills,holds),brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
+        clauses=list(dict.fromkeys(requirements[k] for k in thin+missing+good+sorted(overrides)))[:4]
+        fits[x['id']]=dict(readiness=readiness,covered=covered,self_ok=sorted(self_ok),self_gap=sorted(overrides-self_ok),brief=short_jd(x,role),monthly=monthly_pay(x.get('jd') or ''),skills=sorted(must|extra),condition=('条件冲突' if issues else '先核实' if verify else '条件较符'),clauses=clauses,role=role,label=label,rank=(0 if issues else round(ratio*100) if must else -1),
                           hit=good,thin=thin,gap=missing,bonus=sorted(extra) if must else [],
                           choices=choices[:4],issues=issues,verify=verify,refs=refs,count=len(required))
     routes=[]
     for role,(_,keylist) in ROLES.items():
         keys=set(keylist.split())
-        if not keys & (have|weak):continue
-        routes.append(dict(name=role,hit=sorted(keys&have),weak=sorted(keys&weak),gaps=sorted(keys-have-weak),
+        if not keys & (known|weak):continue
+        routes.append(dict(name=role,hit=sorted(keys&known),weak=sorted((keys&weak)-adjusted),gaps=sorted(keys-known-(weak-adjusted)),
                            examples=[dict(id=x['id'],label=x['company']+' · '+x['title']) for x in roles[role][:4]],
                            salary=salary(roles[role])))
     routes.sort(key=lambda x:(-len(x['hit']),-x['salary']['total'],-len(x['weak'])))
-    return dict(knowledge=knowledge,levels=mastery.LEVELS,suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
+    return dict(hasAssessment=bool(docs or adjusted),knowledge=knowledge,levels=mastery.LEVELS,suggestions=recommendations(suitable),fits=fits,reviewed=len(docs),base=cfg.get('base'),routes=routes,salary=salary(suitable),
                 practice=[dict(skill=k,n=evidence(k),measured=k in measured,source=proof[k][0]) for k in sorted(have,key=lambda k:(-evidence(k),k))],
-                mentions=sorted(weak))
+                mentions=sorted(weak-adjusted))

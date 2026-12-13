@@ -21,6 +21,28 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_skill_corrections(self):
+        def fit(jd):
+            row = dict(self.row, id='sample', jd=jd)
+            return w.portfolio.report(self.db, [row])['fits']['sample']
+
+        def rate(level):
+            w.portfolio.action(self.db, dict(op='studyLevels', values={'Git':level}))
+
+        rate(2)
+        basic = fit('要求会使用 Git 进行版本管理。')
+        self.assertEqual(basic['covered'], 1)
+        self.assertEqual(basic['self_ok'], ['Git'])
+        self.assertFalse(basic['hit'])
+        self.assertEqual(basic['readiness']['label'], '较大')
+        advanced = fit('熟练使用 Git 解决冲突。')
+        self.assertEqual(advanced['covered'], 0)
+        self.assertEqual(advanced['self_gap'], ['Git'])
+        rate(0)
+        self.assertEqual(fit('会使用 Git。')['self_gap'], ['Git'])
+        rate(None)
+        self.assertFalse(fit('会使用 Git。')['self_gap'])
+
     def test_salary_periods(self):
         monthly=w.portfolio.monthly_pay
         for text,expected in [('实习工资 6–8K/月','6–8K/月'),('月薪 6000-8000 元','6000-8000 元'),('日薪 200 元/天',''),('房补 2000元/月',''),('未披露（AI估算：4.0–6.0千/月）',''),('面议','')]:

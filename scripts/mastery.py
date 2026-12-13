@@ -3,7 +3,7 @@ import re
 import json
 from collections import defaultdict
 
-LEVELS=['未验证','接触过','能跟做','可承担模块','可独立排障']
+LEVELS=['暂无依据','接触过','会使用','可独立完成任务','可独立排障']
 TASKS={
  '视觉检测与跟踪':r'目标检测|视觉算法|姿态估计|关键点|图像识别|视觉跟踪|目标跟踪|计算机视觉|opencv|computer vision',
  '端侧部署':r'端侧|边缘部署|模型部署|推理部署|ncnn|树莓派|部署.{0,8}模型|边缘推理|onnx',
@@ -106,9 +106,14 @@ def assess(job,profile,skills,held=None):
                 names={max(sorted(names),key=lambda k:profile[k]['current'])}
             target=4 if re.search('独立负责|独立完成|独立排障|独立开发|深入掌握|生产环境|底层原理|主导|精通|expertise',part,re.I) else 2 if re.search('协助|了解|基础知识|在指导下',part) else 3
             for k in sorted(names):
+                needed=target
+                if k=='Git':
+                    # Version control as a routine tool is distinct from maintaining shared workflows.
+                    needed=3 if re.search(r'分支策略|解决冲突|rebase|cherry.pick|git\s*flow|熟练(?:掌握|使用)?\s*git',part,re.I) else 2
+                    if re.search(r'精通\s*git|git.{0,6}(高级|专家)|维护.{0,8}分支策略',part,re.I):needed=4
                 weight=3 if k in title or re.search('必须|必备|硬性',part) else 2 if k in TASKS else 1
-                if k not in demands or (weight,target)>demands[k][:2]:
-                    demands[k]=(weight,target,part.strip()[:140])
+                if k not in demands or (weight,needed)>demands[k][:2]:
+                    demands[k]=(weight,needed,part.strip()[:140])
     if not demands:return unknown
     for k in title & profile.keys():
         if k in TASKS and k not in demands and k not in areas(job['jd'],skills):
@@ -140,6 +145,6 @@ def assess(job,profile,skills,held=None):
     label,tone=('较大','low') if ratio>=.75 and not critical and not any(t['target']==4 for t in gaps) else ('较小','high') if ratio<.4 or (blocker and ratio<.6) else ('有条件','mid')
     if all(not t['level'] and not t['near'] and profile[t['area']]['manual'] is None for t in tasks):
         label,tone='待核',''
-    reason=('已有对应经验 · '+'、'.join(t['area'] for t in ready[:3])+'。' if ready else '尚无足够的直接实践依据。')
+    reason=('当前能力覆盖 · '+'、'.join(t['area'] for t in ready[:3])+'。' if ready else '暂未确认达到岗位要求的技能。')
     if gaps:reason+='优先核对 · '+'、'.join(t['area'] for t in gaps[:3])+'。'
     return dict(label=label,tone=tone,reason=reason+hint,tasks=tasks,holdHint=hint)
