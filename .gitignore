@@ -1,0 +1,13 @@
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/agents/
+!/agents/openai.yaml
+!/scripts/
+!/scripts/workbench.py
+!/scripts/index.html
+!/references/
+!/references/workflow.md
+!/tests/
+!/tests/test_workbench.py

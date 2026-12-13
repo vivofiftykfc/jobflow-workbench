@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jobflow 求职工作台"
+  short_description: "从公开职位到证据对照、申请材料和投递跟进的本地工作流"
+  default_prompt: "用 $jobflow-workbench 整理公开岗位，列出硬门槛、未知项和可验证的项目证据。"

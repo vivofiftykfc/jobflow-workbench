@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Jobflow · 求职工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1480px;color:#20322d;font:15px/1.65 system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header,nav{padding:16px 3%;border-bottom:1px solid #d6e0dc}
+h1{font-size:20px;margin:0 auto 0 0}h2{font-size:21px}h3{font-size:16px;border-top:1px solid #d6e0dc;padding-top:18px}
+button,input,select,textarea{padding:8px 12px;background:white;color:inherit;border:1px solid #bdcdc7;border-radius:5px;font:inherit;min-width:0}
+button,summary{cursor:pointer}button:hover,.active{background:#e6f2ed}.main{background:#11654e;color:white}.main:hover{background:#084936}
+a{color:#11654e}nav input:first-child{flex:1;min-width:170px}nav input[type=number]{width:130px}
+main{display:grid;grid-template-columns:40% 60%}aside,article{height:calc(100vh - 163px);overflow:auto;overflow-wrap:anywhere}
+aside{border-right:1px solid #d6e0dc}article{padding:0 6% 50px}aside button{width:100%;padding:17px 7%;border:0;border-radius:0;border-bottom:1px solid #e1e7e4;text-align:left;display:block}
+small{display:block;color:#586d65;font-size:13px}pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}
+dialog{max-width:min(92vw,700px);width:100%;border:1px solid #b8cbc2;padding:24px;border-radius:6px}
+dialog::backdrop{background:#10251c55}label{display:block;flex:1}label input,label textarea,label select{width:100%;display:block;margin:5px 0 12px}
+#notice{padding:0 3%;color:#88401b}#print{display:none}.empty{padding:25px}details{margin:14px 0}
+@media(max-width:760px){main{display:block}aside{max-height:34vh;border-bottom:1px solid #ccc}article{height:auto}}
+@media print{body>*:not(#print){display:none!important}#print{display:block}}
+</style>
+<header><h1>Jobflow 求职工作台</h1><button onclick="feeds()">招聘来源</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位</button></header>
+<nav><input id="query" placeholder="公司、职位、城市或关键词" aria-label="搜索"><input type="number" min="0" id="pay" placeholder="最低日薪" aria-label="最低日薪"><input type="number" min="1" max="7" id="days" placeholder="每周最多天" aria-label="最多出勤"><select id="stage" aria-label="阶段"></select><button id="due" onclick="only=!only;draw()">待跟进</button><span id="count"></span></nav>
+<div id="notice" role="status"></div><main><aside id="list"></aside><article id="detail"></article></main><dialog id="dlg"></dialog><pre id="print"></pre>
+<script>
+const $=id=>document.getElementById(id),e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+let D,selected='',only=false
+const opts=(a,v)=>a.map(s=>'<option '+(s===v?'selected':'')+'>'+e(s)+'</option>').join('')
+const job=()=>D.jobs.find(x=>x.id===selected)
+async function api(data){
+ const r=await fetch(data?'/action':'/state',{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-Jobflow':'__TOKEN__'},body:data?JSON.stringify(data):undefined})
+ if(!r.ok)throw Error('操作未完成。请检查输入或招聘源。')
+ return r.json()
+}
+async function reload(){
+ try{D=await api();$('stage').innerHTML='<option value="">全部阶段</option>'+opts(D.stages,$('stage').value);draw()}
+ catch(err){$('notice').textContent=err.message}
+}
+async function submit(data){
+ const open=$('dlg').open
+ if(open)$('dlg').querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{
+ $('notice').textContent='处理中…'
+ const r=await api(data)
+ if(r.id)selected=r.id
+ if(data.action==='import'){for(const k of ['query','stage','days','pay'])$(k).value='';only=false}
+ if(open)$('dlg').close()
+ await reload();$('notice').textContent=r.count==null?'已保存':'处理了 '+r.count+' 条岗位'
+ }catch(err){$('notice').textContent=err.message;if(open)alert(err.message)}
+ finally{if(open)$('dlg').querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+function draw(){
+ const today=new Date(),date=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-')
+ const rows=D.jobs.filter(x=>(!only||(x.due&&x.due<=date&&!['录用','未通过','暂缓'].includes(x.stage)))&&
+ (!$('stage').value||x.stage===$('stage').value)&&(!$('pay').value||x.pay>=+$('pay').value)&&
+ (!$('days').value||(x.days&&x.days<=+$('days').value))&&$('query').value.trim().toLowerCase().split(/\s+/).every(w=>[x.title,x.company,x.city,x.jd].join(' ').toLowerCase().includes(w)))
+ $('due').classList.toggle('active',only);$('count').textContent=rows.length+' 条'
+ if(!rows.some(x=>x.id===selected))selected=rows[0]?.id||''
+ $('list').innerHTML=rows.map(x=>'<button data-id="'+x.id+'" class="'+(selected===x.id?'active':'')+'"><b>'+e(x.title)+'</b><small>'+e(x.company)+' · '+e(x.city||'地点待核')+' · '+x.stage+'</small>'+e(x.summary)+'</button>').join('')||'<p class="empty">没有符合条件的岗位</p>'
+ const x=job()
+ if(!x){$('detail').innerHTML='<h2>从公开职位开始</h2><p>添加招聘来源或手动收录岗位。筛选日薪和出勤时，缺失相应数据的岗位会被隐藏。</p>';return}
+ $('detail').innerHTML='<h2>'+e(x.company)+' · '+e(x.title)+'</h2><a rel="noreferrer" target="_blank" href="'+e(x.url)+'">原始职位 ↗</a><p>日薪 '+(x.pay??'未知')+'　每周出勤 '+(x.days??'未知')+'　'+x.stage+'</p><div class="row"><button class="main" onclick="follow()">更新进度</button><button onclick="add(true)">更新 JD</button><button onclick="version()">新增材料</button></div><small>岗位编号 '+x.id+' · '+e(x.source)+' · '+e(x.seen)+'</small><h3>JD 简介</h3>'+e(x.summary)+'<details><summary>展开所有要求</summary><pre>'+e(x.jd)+'</pre></details><h3>跟进</h3>'+e(x.due)+'<pre>'+e(x.note)+'</pre><h3>材料版本</h3>'+
+ D.versions.filter(v=>v.job===x.id).map(v=>'<details><summary>'+e(v.stamp)+'</summary><button onclick="version('+v.id+')">编辑并另存</button> <button onclick="printVersion('+v.id+')">打印 / PDF</button><pre>'+e(v.body)+'</pre></details>').join('')+
+ '<h3>最近操作</h3>'+D.events.filter(v=>v.job===x.id).map(v=>'<p><small>'+e(v.stamp)+'</small>'+e(v.message)+'</p>').join('')
+}
+function modal(title,body,save){
+ $('dlg').innerHTML='<h2>'+title+'</h2><form>'+body+'<div class="row"><button class="main">保存</button><button type="button" onclick="document.getElementById(\'dlg\').close()">取消</button></div></form>'
+ $('dlg').querySelector('form').onsubmit=ev=>{ev.preventDefault();save(Object.fromEntries(new FormData(ev.target)))}
+ $('dlg').showModal()
+}
+function input(label,key,x,type='text',extra=''){return '<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+e(x[key])+'" '+extra+'></label>'}
+function area(label,key,value,rows){return '<label>'+label+'<textarea name="'+key+'" rows="'+rows+'">'+e(value)+'</textarea></label>'}
+function add(edit=false){
+ const x=edit?job():{}
+ modal('公开招聘信息',input('公司','company',x,'text','required')+input('职位','title',x,'text','required')+input('公开 HTTPS 详情页','url',x,'url',edit?'readonly':'required')+'<div class="row">'+input('城市','city',x)+input('最低日薪','pay',x,'number','min="1"')+input('每周天数','days',x,'number','min="1" max="7"')+'</div>'+area('岗位正文','jd',x.jd,8),v=>submit({action:'import',rows:[v]}))
+}
+function follow(){const x=job();modal('更新进度','<label>阶段<select name="stage">'+opts(D.stages,x.stage)+'</select></label>'+input('跟进日期','due',x,'date')+area('记录与下一步','note',x.note,6),v=>submit({action:'follow',id:x.id,...v}))}
+function version(id){modal('另存材料',area('只保存希望留在本机的正文','body',D.versions.find(v=>v.id===id)?.body,16),v=>submit({action:'version',id:selected,...v}))}
+function printVersion(id){$('print').textContent=D.versions.find(v=>v.id===id).body;window.print()}
+function feedAction(i,action){submit({action,...D.feeds[i]})}
+function feeds(){
+ modal('招聘来源',D.feeds.map((f,i)=>'<p>'+e(f.kind)+' / '+e(f.slug)+' <button type="button" onclick="feedAction('+i+',\'refresh\')">更新岗位</button> <button type="button" onclick="feedAction('+i+',\'remove\')">移除来源</button></p>').join('')+'<label>平台<select name="kind">'+opts(['greenhouse','lever'])+'</select></label>'+input('企业公开招聘页的站点标识','slug',{},'text','required')+'<small>更新只访问所选公开招聘平台。未再次出现的旧岗位仍保留，申请前请复核原页。</small>',v=>submit({action:'source',...v}))
+}
+$('list').onclick=ev=>{const b=ev.target.closest('button');if(b){selected=b.dataset.id;draw();$('detail').scrollTop=0}}
+for(const k of ['query','stage','days','pay'])$(k).oninput=draw
+reload()
+</script></html>
