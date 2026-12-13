@@ -3,6 +3,61 @@ import html
 import re
 
 
+STUDENT_ID=re.compile(r'学号[ \t]*[:：]?[ \t]*[A-Za-z]{0,5}\d{4,20}(?!\d)')
+
+
+def clean_header(style,blocks):
+    """Remove a labelled student number in the rendered copy only."""
+    if not style.get('body') or not blocks or '学号' not in blocks[0]:
+        return
+    from bs4 import BeautifulSoup
+    soup=BeautifulSoup(style['body'],'html.parser')
+    header=soup.select_one('[data-part="0"]')
+    if not header:return
+    for span in list(header.select('span')):
+        if span.parent and STUDENT_ID.fullmatch(span.get_text(strip=True)):
+            span.clear()
+    for node in list(header.find_all(string=True)):
+        if STUDENT_ID.search(node):
+            node.replace_with(STUDENT_ID.sub('',str(node)))
+    text=re.sub(r'\s+',' ',header.get_text()).strip()
+    if not text or '学号' in text or re.sub(r'\s+','',text)!=re.sub(r'\s+','',STUDENT_ID.sub('',blocks[0])):
+        raise ValueError('请检查原版页眉中的学号格式，无法安全移除。')
+    style['body']=soup.decode_contents()
+    blocks[0]=text
+
+
+def job_direction(title):
+    label=re.sub(r'【[^】]*】|〖[^〗]*〗|（[^）]*）|\([^)]*\)|\s+','',title)
+    label=re.sub(r'^(?:[^-]+-)?(?:日常)?实习生?-|(?:工程师|研究员|实习生?|助理|·|--|-MJ).*','',label,flags=re.I)
+    label=label.replace('软件开发研发','软件开发')
+    if label=='研发' and '后端' in title:return '后端开发'
+    if label.isascii() and '语音' in title:return '语音算法'
+    if label=='算法':return '算法研发'
+    if re.fullmatch(r'[\w+/#-]+',label) and 1<=sum(1 if c.isascii() else 2 for c in label)<=14:
+        return label
+    for pattern,short in [
+        ('视觉','视觉算法'),('嵌入式','嵌入式开发'),('语音','语音算法'),
+        ('Agent|智能体','智能体开发'),('大模型','大模型应用'),('后端','后端开发'),
+        ('仿真','仿真开发'),('测试','测试验证'),('算法','算法研发'),
+        ('software|软件','软件开发'),('开发|研发','技术研发')]:
+        if re.search(pattern,title,re.I):return short
+    return '实习'
+
+
+def contact_role(style,blocks,title=''):
+    if not style.get('body') or 'contact-grid' not in style['body']:return
+    from bs4 import BeautifulSoup
+    soup=BeautifulSoup(style['body'],'html.parser')
+    header=soup.select_one('[data-part="0"]')
+    if not header:return
+    cells=header.select('.contact-grid > span')
+    if len(cells)!=4 or cells[0].get_text(strip=True) not in ('','求职：按岗位填写'):return
+    cells[0].string='求职：'+(job_direction(title) if title else '按岗位填写')
+    blocks[0]=re.sub(r'\s+',' ',header.get_text()).strip()
+    style['body']=soup.decode_contents()
+
+
 def templates(db):
     return [dict(id=i,name=name) for i,name in db.execute(
         """SELECT id,name FROM evidence WHERE kind='原始简历' AND length(raw)>0
@@ -83,6 +138,8 @@ def native(db,key):
         raise ValueError('请使用包含项目段落或列表的 HTML 简历，正文不超过 16000 字。')
     style.update(body=root.decode_contents(),editable=eligible,labels=labels,groups=groups,
                  categories={str(t['data-part']):t.select_one('.cat').get_text(strip=True) for t in root.select('.skill-row[data-part]') if t.select_one('.cat')})
+    clean_header(style,blocks)
+    contact_role(style,blocks)
     return style,blocks
 
 

@@ -214,6 +214,20 @@ class WorkbenchTests(unittest.TestCase):
         pf.action(self.db,dict(op='studyLevels',values={'模型训练':None}))
         self.assertEqual(mastery.profile(self.db,docs,pf.skills,pf.SKILLS)['模型训练']['current'],0)
 
+    def test_header_privacy(self):
+        import resume_layout as layout
+        raw = ('<style>.contact-grid{display:grid}</style><body><header>Sample <div class="contact-grid">'
+               '<span>学号：123456</span> <span>Contact</span> <span>Phone</span> <span>Link</span></div></header>'
+               '<section><article><li>Project 123456</li></article></section></body>').encode()
+        self.db.execute("INSERT INTO evidence(id,kind,name,filename,raw) VALUES(1,'原始简历','sample','sample.html',?)",(raw,))
+        style, blocks = layout.native(self.db, 1)
+        self.assertIn('求职：按岗位填写', blocks[0])
+        layout.contact_role(style, blocks, '后台开发实习生')
+        self.assertEqual(blocks, ['Sample 求职：后台开发 Contact Phone Link', 'Project 123456'])
+        self.assertNotIn('学号', layout.document(blocks, style))
+        self.assertEqual(self.db.execute('SELECT raw FROM evidence WHERE id=1').fetchone()[0], raw)
+        self.assertNotIn(0, style['editable'])
+
     def test_native_layout(self):
         import resume_layout as layout
         from bs4 import BeautifulSoup

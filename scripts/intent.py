@@ -144,10 +144,18 @@ def generate(db,x,request):
         raise ValueError('请重新确认生成服务，任务已停止。')
     if request.get('layout'):
         payload.update(版式说明='保留原有分节、项目名和职责行，经历按条拆分。突出与岗位直接相关的技术、个人贡献和验证方法，不要把岗位要求当成事实。控制在一页。')
+    layout=request.get('layout') or {}
+    if layout.get('body'):
+        resume_layout.clean_header(layout,request['source'])
+        resume_layout.contact_role(layout,request['source'],x['title'])
+        if 'original' in request:
+            request['original']=request['source'][0]+'\n\n'+request['original'].partition('\n\n')[2]
     if 'version' in request:
         old = db.execute('SELECT blocks FROM intent_versions WHERE job=? AND id=?',
                          (x['id'],request['version'])).fetchone()
         blocks = json.loads(old[0])
+        if layout.get('body'):
+            blocks[0]=request['source'][0]
         i = request['part']
         if request.get('layout',{}).get('body') and i not in request['layout']['editable']:
             raise ValueError('请在原件中调整固定信息，模型只修改项目、技能及成果。')

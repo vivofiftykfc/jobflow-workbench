@@ -729,7 +729,7 @@ const intentUI=(()=>{
   try{
    const r=await request('Source',{layout:key,preview:true})
    if(!panel.isConnected||Number($('itLayout').value)!==key)return
-   panel.innerHTML='<div class="nativeView"><img alt="原始 HTML 打印预览" style="width:100%" src="data:image/png;base64,'+r.preview+'"><div><b>核对源文件 · '+r.blocks.length+' 段</b><p>保留段落和原版样式。只可修改项目、技能和成果条目，原件不变。</p><div id="nativeLines">'+r.blocks.map((t,i)=>'<label>'+(r.editable.includes(i)?'可调整措辞和详略':'固定内容')+'<textarea '+(r.editable.includes(i)?'':'readonly')+' rows="'+(t.length>55?3:1)+'">'+esc(nativeDraft?.[i]??t)+'</textarea></label>').join('')+'</div></div></div><button class="main">确认本轮底稿</button> <button>关闭预览</button>'
+   panel.innerHTML='<div class="nativeView"><img alt="原始 HTML 打印预览" style="width:100%" src="data:image/png;base64,'+r.preview+'"><div><b>核对源文件 · '+r.blocks.length+' 段</b><p>默认移除页眉学号，保留原版样式。只可修改项目、技能和成果条目，原件不变。</p><div id="nativeLines">'+r.blocks.map((t,i)=>'<label>'+(r.editable.includes(i)?'可调整措辞和详略':'固定内容')+'<textarea '+(r.editable.includes(i)?'':'readonly')+' rows="'+(t.length>55?3:1)+'">'+esc(nativeDraft?.[i]??t)+'</textarea></label>').join('')+'</div></div></div><button class="main">确认本轮底稿</button> <button>关闭预览</button>'
    panel.lastChild.onclick=()=>{panel.hidden=true}
    panel.querySelector('button').onclick=()=>{
     const values=[...panel.querySelectorAll('textarea')].map(el=>el.value.trim())
@@ -760,7 +760,7 @@ const intentUI=(()=>{
    if(!native&&!base)return warn(Error('请先选择已确认的底稿，或上传简历源文件。'))
    const action=deleteFirst?'立即永久删除本轮 '+total+' 份简历、PDF 和消息，只为这 '+count+' 个岗位重新生成。失败也无法还原，确认继续？':redo?'将对'+(config.legacy?'升级前没有批次编号的当前':'最近一轮的')+count+' 个岗位重新生成，含已审核版本。每份成功后删除该岗位本轮旧稿（共 '+total+' 版），失败保留原稿。':'将生成全部 '+n+' 份待生成简历，包括筛选之外的岗位。'
    const external=['api','codex','openai'].includes(provider)
-   if((native||redo||external||query||phase)&&!confirm(action+(native?'\n将以所选 HTML 的原文和版式生成。请核对个人信息、学号、项目和日期。':'')+(external?'\n将向 '+(model||provider)+(native?' 发送 JD、可修改条目、项目标题和提示词。原件及固定页眉留在本机。':' 发送 JD、确认底稿正文、匹配证据和提示词。原始附件留在本机。'):'')+'\n确认继续？'))return
+   if((native||redo||external||query||phase)&&!confirm(action+(native?'\n将以所选 HTML 的原文和版式生成。默认移除页眉学号，请核对个人信息、项目和日期。':'')+(external?'\n将向 '+(model||provider)+(native?' 发送 JD、可修改条目、项目标题和提示词。原件及固定页眉留在本机。':' 发送 JD、确认底稿正文、匹配证据和提示词。原始附件留在本机。'):'')+'\n确认继续？'))return
    $('itNotice').textContent=''
    $('itReset').disabled=$('itClear').disabled=$('itBatch').disabled=$('itRedo').disabled=true
    try{await sync(redo?'Redo':'Batch',{base,prompt:$('itPrompt').value,provider,deleteFirst,native,source:native?nativeDraft:null,layout:Number($('itLayout').value),expected:config.group})}
@@ -771,7 +771,7 @@ const intentUI=(()=>{
    config.bases.map(b=>'<option value="'+b.id+'" '+(b.id===base?'selected':'')+'>'+esc(b.name)+(b.id===config.base?' · 默认':'')+'</option>').join('')+'</select>'+
    '<b>排版模板</b><select id="itLayout" aria-label="排版模板"><option value="0">基础文字版</option>'+(config.templates||[]).map(t=>'<option value="'+t.id+'" '+(t.id===(layout??config.layout)?'selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select>'+
    '<input hidden type="file" id="itFile" accept=".pdf,.docx,.txt,.md,.tex,.html"><button id="itUpload" '+(waiting?'disabled':'')+'>上传简历源文件</button><button id="itRedo" '+(!count||waiting?'disabled':'')+'>重新生成本轮 · '+count+' 岗</button><button id="itReset" '+(!count||waiting?'disabled':'')+'>先删再生成 · '+count+' 岗</button><button id="itStop" '+(waiting?'':'hidden')+'>停止生成 · '+waiting+'</button><button id="itClear" '+(count?'':'disabled')+'>删除本轮简历 · '+total+' 版</button></div>'+
-   '<div class="itActions"><label><input type="checkbox" id="itNative"> 沿用 HTML 原文与版式</label><button id="itPreview">预览并核对原件</button><small>仅调整项目详略、技能和成果的顺序与措辞。页眉、学号、教育和栏目保持原样。</small></div>'+
+   '<div class="itActions"><label><input type="checkbox" id="itNative"> 沿用 HTML 原文与版式</label><button id="itPreview">预览并核对原件</button><small>仅调整项目详略、技能和成果的顺序与措辞。默认移除学号，四格联系方式左上角按岗位填写求职方向。</small></div>'+
    '<small>关闭原版模式时，个人资料底稿决定内容，HTML 模板提供样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
@@ -869,8 +869,9 @@ const intentUI=(()=>{
   function selectPart(i){
    $('itPart').value=i;$('itOriginal').textContent=r.blocks[i]
    const fixed=r.feedback.layout?.body&&!r.feedback.layout.editable.includes(Number(i))
+   $('itNote').hidden=!!fixed
    $('itRevise').disabled=!!fixed
-   $('itRevise').textContent=fixed?'原版固定内容，请选项目、技能或成果':'只修改这一段'
+   $('itRevise').textContent=fixed?(Number(i)===0?'页眉自动排版，原版四格页眉按岗位填写求职方向':'原版固定内容，请选项目、技能或成果'):'只修改这一段'
    box.querySelectorAll('[data-part]').forEach(el=>el.classList.toggle('picked',el.dataset.part===String(i)))
   }
   box.querySelectorAll('[data-diff]').forEach(el=>el.onclick=()=>{
