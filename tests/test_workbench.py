@@ -285,6 +285,46 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT raw FROM evidence WHERE id=1').fetchone()[0], raw)
         self.assertNotIn(0, style['editable'])
 
+    def test_review_terms(self):
+        import intent
+        terms=intent.review_terms({'jd':'每周至少 3 天，6000-8000 元/月'}, {'days_header':5})
+        self.assertIn('6000-8000',terms['pay'])
+        self.assertEqual(terms['days'],'页首 5 天/周 · 正文 3 天/周')
+        self.assertEqual(intent.review_terms({},{}),dict(pay='待核实',days='待核实'))
+        self.assertEqual(intent.review_terms({'jd':'200-300/天 4天／周'},{}),dict(pay='200-300/天',days='4 天/周'))
+
+    def test_review_selected_edits(self):
+        import intent, json
+        db=self.db
+        intent.init(db)
+        blocks=['Header','Project','Test system','Write report','Other']
+        style=dict(body='sample',editable=[2,3],groups={'p1':[2,3]},order={})
+        info=dict(layout=style,source=blocks.copy(),version=1)
+        x=dict(id='a',title='Test',company='Example',jd='Test software')
+        db.execute("INSERT INTO intent_versions(id,job,blocks,greeting,model) VALUES(1,'a',?,'Test hello','example')",(json.dumps(blocks),))
+        db.commit()
+        for bad in ({'edits':{'0':dict(text='wrong',mode='keep')}},{'order':{'p1':[2,4]}},{'order':{'p1':[2,2]}}):
+            with self.assertRaises(ValueError):
+                intent.prepare_review(info,blocks,bad)
+        plan=dict(order={'p1':[3,2]},edits={'2':dict(text='Testing',mode='keep')})
+        info['reviewEdits']=intent.prepare_review(info,blocks,plan)
+        with patch.object(intent.resume_layout,'render',return_value=(b'pdf',[])),patch.object(intent,'ask') as ask:
+            result=intent.generate(db,x,info)
+            ask.assert_not_called()
+            self.assertEqual(result[0][2],'Testing')
+            self.assertEqual(result[1],'Test hello')
+            self.assertEqual(style['order']['p1'],[3,2])
+            edits={'2':dict(text=blocks[2],mode='short'),'3':dict(text=blocks[3],mode='long')}
+            info['reviewEdits']=intent.prepare_review(info,blocks,dict(edits=edits))
+            ask.return_value=('test',dict(rewrites=json.dumps({'2':'Test','3':'Write test report'}),greeting='Test hello'))
+            result=intent.generate(db,x,info)
+            self.assertEqual(result[0],['Header','Project','Test','Write test report','Other'])
+            self.assertEqual(set(ask.call_args.args[1]['指定条目']),{'2','3'})
+            ask.return_value=('test',dict(rewrites='{}',greeting='Test hello'))
+            with self.assertRaises(ValueError):
+                intent.generate(db,x,info)
+
+
     def test_native_layout(self):
         import resume_layout as layout
         from bs4 import BeautifulSoup

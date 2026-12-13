@@ -611,6 +611,15 @@ const intentUI=(()=>{
  #intentPage .itBar select{width:auto;max-width:200px;margin:0}
  #intentPage .itEdit{background:#f4f8f6;padding:14px;margin:15px 0;border-left:3px solid #17735b}
  #intentPage .itEdit pre{max-height:135px;overflow:auto}
+ #itArrange{border:1px solid #c5d9d1;padding:12px;margin:15px 0;border-radius:5px}
+ #itArrange summary{font-weight:600;cursor:pointer;padding:7px 0}
+ #itArrange details{border-top:1px solid #dce7e2}
+ #itArrange .arrRow{padding:10px 0;border-top:1px dashed #dae5df}
+ #itArrange .arrJump{flex:1;min-width:110px;border:0;color:#116955;text-align:left;padding:4px 0;white-space:normal}
+ #itArrange select{width:auto;max-width:155px;margin:0;padding:5px;font-size:13px}
+ #itArrange textarea{width:100%;margin:6px 0;line-height:1.6}
+ #itArrange .arrSaveBar{position:sticky;bottom:0;background:white;padding:10px 0 3px;justify-content:space-between}
+ #intentPage .itTerms{display:flex;gap:15px;flex-wrap:wrap;color:#126551;font-size:14px;margin-top:5px}
  #itNotice{padding:8px 20px;color:#855008;background:#fff8e9;font-size:14px}
  .itSetup input[hidden]{display:none!important}
  .itSetup{padding:16px 20px;background:#f5f9f7;border-bottom:1px solid #dce5e0;display:grid;gap:9px}
@@ -681,7 +690,8 @@ const intentUI=(()=>{
    const r=rows.find(r=>r.job===active)
    if(!r){active='';list()}
    else if(busy(r)){pendingEdit=true;$('itNotice').textContent='正在局部修改，关闭页面后仍会继续。'}
-   else if(r.error)$('itNotice').textContent=r.error
+   else if(r.error){pendingEdit=false;$('itNotice').textContent=r.error}
+   if($('itArrange'))$('itArrange').inert=!!r&&busy(r)
    if(r&&$('itBody')?.querySelector('.itLeft .abilityPanel')){
     const panel=$('itBody').querySelector('.itLeft .abilityPanel')
     const expanded=panel.open
@@ -874,6 +884,105 @@ const intentUI=(()=>{
   })
   $('itBody').querySelectorAll('[data-remove]').forEach(el=>el.onclick=()=>remove(rows[el.dataset.remove].job).catch(warn))
  }
+ function reviewEditor(r,job,selectPart){
+  const layout=r.feedback.layout,root=$('itArrange')
+  if(!root||!layout?.body)return ()=>false
+  const order={},original={},editables=new Set(layout.editable)
+  const blocks=r.blocks,fields=new Map(),names={projects:'项目顺序',skills:'专业技能',awards:'荣誉与成果',other:'其他项目'}
+  const groups=layout.groups||{}
+  const groupNames=['projects','skills',...Object.keys(groups).filter(k=>!['projects','skills'].includes(k))]
+  const content=root.querySelector('.arrContent')
+  const modeText={keep:'使用当前文字',short:'AI 精简',long:'AI 展开'}
+  function addRow(id,editable){
+   const row=document.createElement('div')
+   row.className='arrRow'
+   row.dataset.item=id
+   row.innerHTML='<div class="pbar"><button type="button" class="arrJump" title="在 PDF 中定位"></button><span class="arrMove"></span></div>'
+   const jump=row.querySelector('.arrJump')
+   jump.textContent=blocks[id].slice(0,36)+(blocks[id].length>36?'…':'')
+   jump.onclick=()=>{
+    selectPart(id)
+    const region=box.querySelector('[data-part="'+id+'"]')
+    if(region)region.closest('.itRight').scrollTo({top:region.closest('.itRight').scrollTop+region.getBoundingClientRect().top-region.closest('.itRight').getBoundingClientRect().top-80,behavior:'smooth'})
+   }
+   if(editable){
+    const text=document.createElement('textarea'),mode=document.createElement('select')
+    text.value=blocks[id];text.rows=3;text.maxLength=1600;text.setAttribute('aria-label','修改第 '+(id+1)+' 段')
+    mode.setAttribute('aria-label','第 '+(id+1)+' 段详略')
+    for(const [value,label] of Object.entries(modeText))mode.add(new Option(label,value))
+    row.append(text,mode)
+    fields.set(id,{text,mode})
+   }
+   return row
+  }
+  function read(){
+   const edits={}
+   for(const [id,f] of fields){
+    if(f.text.value!==blocks[id]||f.mode.value!=='keep')edits[id]={text:f.text.value,mode:f.mode.value}
+   }
+   const changed=Object.fromEntries(Object.entries(order).filter(([k,v])=>v.join()!==original[k].join()))
+   return {order:changed,edits}
+  }
+  function update(){
+   const {order,edits}=read(),n=Object.keys(order).length,m=Object.keys(edits).length
+   $('arrCount').textContent=n||m?'调序 '+n+' 组 · 改动 '+m+' 条':'尚未修改'
+   $('arrSave').disabled=!(n||m)
+   $('arrSave').textContent=Object.values(edits).some(x=>x.mode!=='keep')?'按选择改写并另存':'本机另存并预览'
+   return !!(n||m)
+  }
+  for(const name of groupNames){
+   if(!groups[name])continue
+   const seq=[...(layout.order?.[name]||groups[name])]
+   order[name]=seq;original[name]=seq.slice()
+   const section=document.createElement('details')
+   section.open=name==='projects'
+   const label=names[name]||(name.startsWith('p')?blocks[Number(name.slice(1))]+' · 项目要点':'其他项目')
+   section.innerHTML='<summary>'+esc(label)+' · '+seq.length+'</summary>'
+   const nodes=new Map(seq.map(id=>[id,addRow(id,editables.has(id))]))
+   function paint(){
+    seq.forEach((id,pos)=>{
+     const row=nodes.get(id),move=row.querySelector('.arrMove')
+     move.innerHTML='<small>第 '+(pos+1)+' 项</small> <select aria-label="与第几项交换"><option value="">互换位置</option>'+seq.map((other,j)=>j===pos?'':'<option value="'+j+'">第 '+(j+1)+' 项 · '+esc(blocks[other].slice(0,12))+'</option>').join('')+'</select>'
+     move.querySelector('select').onchange=e=>{
+      if(e.target.value==='')return
+      const j=Number(e.target.value)
+      ;[seq[pos],seq[j]]=[seq[j],seq[pos]]
+      paint();update()
+     }
+     section.append(row)
+    })
+   }
+   paint();content.append(section)
+  }
+  const extra=[...editables].filter(id=>!fields.has(id))
+  if(extra.length){
+   const section=document.createElement('details')
+   section.innerHTML='<summary>其他可编辑要点 · '+extra.length+'</summary>'
+   for(const id of extra)section.append(addRow(id,true))
+   content.append(section)
+  }
+  content.oninput=update
+  $('arrSave').onclick=async e=>{
+   const plan=read()
+   const ai=Object.values(plan.edits).some(x=>x.mode!=='keep')
+   if(ai&&['api','openai','codex'].includes(provider)&&!confirm('将向所选服务发送岗位描述、生成约束和标为精简或展开的原稿及现稿。继续吗？'))return
+   if($('itNote').value.trim()&&!confirm('本次只保存顺序和详略，局部修改框的意见不会提交。继续吗？'))return
+   const btn=e.target,submitted=version
+   btn.disabled=true
+   try{
+    await sync('Revise',{job,version:submitted,provider,plan})
+    if(active===job&&version===submitted){
+     const current=rows.find(t=>t.job===job)
+     if(current&&busy(current))$('itNotice').textContent=ai?'正在按标记改写，完成后自动显示新版。':'正在本机重新排版，完成后自动显示新版。'
+     else if(current?.version&&current.version!==submitted)await review(job,current.version)
+    }
+   }catch(err){warn(err)}finally{btn.disabled=false}
+  }
+  update()
+  return update
+ }
+
+
  async function review(job,v){
   const token=++seq
   active=job;version=Number(v);pendingEdit=false
@@ -883,9 +992,11 @@ const intentUI=(()=>{
   const x=r.snapshot,row=rows.find(t=>t.job===job)
   const order=r.feedback.layout?.order||{}
   const orderInfo=Object.keys(order).map(k=>({projects:'项目经历',skills:'专业技能',awards:'荣誉与成果',other:'其他项目'})[k]||'项目内要点')
-  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b></div><select id="itVersion" aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove" class="main">审核通过</button>'+closeButton
-  $('itBack').onclick=open
-  $('itVersion').onchange=e=>review(job,e.target.value).catch(warn)
+  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><div class="itTerms"><span>薪资　'+esc(r.terms?.pay||'待核实')+'</span><span>出勤　'+esc(r.terms?.days||'待核实')+'</span></div></div><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton
+  let dirty=()=>false
+  const discard=()=>pendingEdit||(!dirty()&&!$('itNote')?.value.trim())||confirm('有修改尚未保存，放弃修改并继续吗？')
+  $('itBack').onclick=()=>{if(discard())open()}
+  $('itVersion').onchange=e=>{if(discard())review(job,e.target.value).catch(warn);else e.target.value=version}
   if($('itHTML'))$('itHTML').onclick=()=>exportFile(true)
   $('itEditable').onclick=()=>exportFile(false)
   async function exportFile(html){
@@ -906,14 +1017,32 @@ const intentUI=(()=>{
     a.download=x.company+'-'+x.title+'-V'+v+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
    }catch(e){warn(e)}
   }
-  $('itApprove').onclick=async()=>{
-   try{await sync('Approve',{job,version});open()}catch(e){warn(e)}
+  async function approve(next){
+   if(pendingEdit)return warn(Error('新版生成后再审核。'))
+   if(dirty()||$('itNote').value.trim())return warn(Error('还有未提交的修改，请先保存或清空修改。'))
+   const current=version
+   const buttons=[$('itApprove'),$('itNext'),$('itVersion'),$('itBack')]
+   buttons.forEach(b=>b.disabled=true)
+   try{
+    await sync('Approve',{job,version:current})
+    if(active!==job||version!==current)return
+    if(!next)return open()
+    const i=rows.findIndex(t=>t.job===job)
+    const following=rows.slice(i+1).concat(rows.slice(0,i)).filter(t=>t.job!==job&&t.status==='待审核'&&t.version)
+    const candidate=following.find(t=>(t.title+' '+t.company).toLowerCase().includes(query.toLowerCase().trim()))
+    if(candidate)return await review(candidate.job,candidate.version)
+    open()
+    $('itNotice').textContent=following.length?'当前搜索范围已审核完，清空搜索可继续。':'当前没有待审核的简历。'
+   }catch(e){warn(e)}finally{buttons.forEach(b=>b.disabled=false)}
   }
+  $('itApprove').onclick=()=>approve(false)
+  $('itNext').onclick=()=>approve(true)
   $('itBody').innerHTML='<div class="itGrid"><div class="itLeft">'+abilityPanel(row.readiness)+'<h3>原始 JD</h3><pre style="max-height:32vh;overflow:auto">'+esc(x.jd)+'</pre>'+
    (r.feedback.source?'<details class="itDiff"><summary>底稿对比 · '+r.changes.length+' 段变动</summary><small>'+esc(r.feedback.name)+'</small>'+(orderInfo.length?'<p>已调整顺序 · '+esc([...new Set(orderInfo)].join('、'))+'</p>':'')+
    (r.feedback.prompt?'<pre>本轮约束 · '+esc(r.feedback.prompt)+'</pre>':'')+
    r.changes.map(c=>'<button data-diff="'+c.part+'">定位第 '+(c.part+1)+' 段</button><pre class="before">原稿\n'+esc(c.before)+'</pre><pre class="after">本版\n'+esc(c.after)+'</pre>').join('')+
    (r.diff.length?'<details><summary>查看源文件文本差异</summary><pre>'+esc(r.diff.join('\n'))+'</pre></details>':'')+'</details>':'<small>历史版本没有底稿快照，重新生成后可对比。</small>')+
+   (r.feedback.layout?.body?'<details id="itArrange"><summary>调整顺序与详略</summary><p>选择要互换的两项。整项移动项目时，项目要点会一起移动。可直接改文字，或标记多条交给 AI 精简、展开。</p><div class="arrContent"></div><div class="pbar arrSaveBar"><small id="arrCount"></small><button id="arrSave" class="main">本机另存并预览</button></div></details>':'')+
    '<div class="itEdit"><h3>局部修改</h3><small>点选右侧 PDF 段落，或在下方选择。只重写这一段，另存新版本。</small><select id="itPart" aria-label="修改段落">'+r.blocks.map((b,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(b.slice(0,32))+'</option>').join('')+'</select><pre id="itOriginal"></pre>'+
    '<textarea id="itNote" maxlength="1600" rows="3" placeholder="例如：精简到两行，保留测试方法和原始数字"></textarea><button class="main" id="itRevise">只修改这一段</button></div>'+
    '<h3>打招呼消息</h3><textarea id="itGreeting" rows="4" readonly>'+esc(r.greeting)+'</textarea><button id="itCopy">复制消息</button>'+
@@ -928,6 +1057,7 @@ const intentUI=(()=>{
    $('itRevise').textContent=fixed?(Number(i)===0?'页眉自动排版，原版四格页眉按岗位填写求职方向':'原版固定内容，请选项目、技能或成果'):'只修改这一段'
    box.querySelectorAll('[data-part]').forEach(el=>el.classList.toggle('picked',el.dataset.part===String(i)))
   }
+  dirty=reviewEditor(r,job,selectPart)
   box.querySelectorAll('[data-diff]').forEach(el=>el.onclick=()=>{
    selectPart(el.dataset.diff)
    box.querySelector('[data-part="'+el.dataset.diff+'"]')?.scrollIntoView({block:'center'})
@@ -941,6 +1071,7 @@ const intentUI=(()=>{
    try{await navigator.clipboard.writeText(r.greeting);e.target.textContent='已复制'}catch{$('itGreeting').select()}
   }
   $('itRevise').onclick=async e=>{
+   if(dirty())return warn(Error('请先保存顺序与详略的调整。'))
    const note=$('itNote').value.trim()
    if(!note)return $('itNote').focus()
    if(['api','codex','openai'].includes(provider)&&!confirm('将向所选外部服务 发送 JD、选中段落、本版提示词和修改意见。继续吗？'))return
@@ -950,6 +1081,7 @@ const intentUI=(()=>{
    }catch(err){warn(err)}finally{e.target.disabled=false}
   }
   pendingEdit=busy(row)
+  if($('itArrange'))$('itArrange').inert=pendingEdit
   $('itNotice').textContent=row.error||(pendingEdit?'正在局部修改，关闭页面后仍会继续。':'')
  }
  function start(){
