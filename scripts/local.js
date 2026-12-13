@@ -127,7 +127,7 @@ async function homeMap(){
  }
 }
 async function syncPanel(){
- localShow('实习僧同步','<p>在独立窗口登录，保留「投递记录」页，每 15 分钟重查。关闭窗口可结束同步。</p><label><input style="width:auto;display:inline" type="checkbox" id="withChat"> 同步另一个标签页中已打开、能唯一匹配岗位的聊天正文</label><p>只保留最近可见文本，不主动打开会话或发送消息。登录状态和记录保存在本机。</p><div id="switchSync"></div><p id="syncMsg"></p><div id="syncRows"></div>')
+ localShow('实习僧同步','<p>在工作台专用 Chrome 窗口登录，保留「投递记录」页，每 15 分钟重查。关闭窗口可结束同步。</p><label><input style="width:auto;display:inline" type="checkbox" id="withChat"> 同步另一个标签页中已打开、能唯一匹配岗位的聊天正文</label><p>只保留最近可见文本，不主动打开会话或发送消息。登录状态和记录保存在本机。</p><div id="switchSync"></div><p id="syncMsg"></p><div id="syncRows"></div>')
  const msg=$('syncMsg')
  async function check(action='info'){
    if(!msg.isConnected||!localDialog.open)return
@@ -148,4 +148,93 @@ async function syncPanel(){
  await check()
  const tick=setInterval(()=>{if(localDialog.open&&msg.isConnected)check();else clearInterval(tick)},5000)
  localDialog.onclose=()=>{clearInterval(tick);reload()}
+}
+async function openSxsOptions(fixedCity=''){
+ const call=(op,extra={})=>localAPI({action:'sxs'+op,...extra})
+ let r
+ try{r=await call('Options')}catch(e){alert(e.message);return}
+ localDialog.style.width='min(690px,94vw)'
+ localShow('实习僧找岗',`
+ <style>
+ #sxsForm{display:grid;gap:14px;font-size:14px;line-height:1.6}
+ #sxsForm small{color:#536e66;font-size:13px}
+ #sxsForm label{display:block;margin:0;min-width:0}
+ #sxsForm textarea,#sxsForm input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;margin:5px 0 0;padding:9px;border:1px solid #bdd0c9;border-radius:5px;font:inherit}
+ #sxsForm input[type=checkbox]{display:inline-block;width:auto;margin:0 5px 0 0}
+ #sxsForm .settingsLine{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ #sxsForm .settingsLine button{padding:6px 10px}
+ #sxsForm .numRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+ #sxsForm .recPanel{background:#f2f7f5;border:1px solid #dae7e2;padding:12px;display:grid;gap:8px;border-radius:5px}
+ #sxsForm footer{display:flex;gap:9px;padding-top:12px;border-top:1px solid #dae7e2;align-items:center;flex-wrap:wrap}
+ </style>
+ <form id="sxsForm">
+ <div><div class="settingsLine"><b>搜索关键词</b><small id="sxsWordCount" style="flex:1"></small><button type="button" id="sxsExtend">补充嵌入式方向</button><button type="button" id="sxsReset">恢复默认</button></div>
+ <textarea id="sxsWords" aria-label="搜索关键词" rows="3" placeholder="用换行、逗号或顿号分隔。英文短语可保留空格。"></textarea><small>每行一个，也可以用逗号、顿号分隔。最多 100 个。</small></div>
+ <div class="numRow"><label>城市<input id="sxsCity" required maxlength="20"></label><label>起始页<input id="sxsStart" required type="number" min="1" max="999"></label><label>每词搜索页数<input id="sxsPages" required type="number" min="1" max="50"></label><label>每词核验上限<input id="sxsLimit" required type="number" min="1" max="300"></label></div>
+ <div><label><input type="checkbox" id="sxsFresh">优先核验没入库的链接</label><small id="sxsEstimate"></small><br><small>每次从设置的起始页开始。已投企业的其他岗位不会进入候选。</small></div>
+ <div class="recPanel"><label><input type="checkbox" id="sxsPersonal"><b>加入实习僧个性化推荐</b>　<span id="sxsPool"></span></label>
+ <small>在工作台专用 Chrome 窗口登录，打开「为你推荐」等栏目。自动读取可见推荐卡片的职位链接，未识别时可手动读取当前页的全部可见职位。仅链接存到本机，开始找岗时再核验。</small>
+ <div class="settingsLine"><button type="button" id="sxsOpen">打开 Chrome 推荐窗口</button><button type="button" id="sxsCapture">读取当前页职位</button><button type="button" id="sxsForget">清空链接</button></div>
+ <small role="status" id="sxsRecStatus"></small></div>
+ <footer><span id="sxsMsg" style="flex:1" role="status"></span><button type="button" id="sxsStore">保存设置</button><button class="main" type="submit" id="sxsLaunch">保存并找岗</button></footer></form>`)
+ const el=k=>document.getElementById('sxs'+k)
+ const form=el('Form')
+ function words(){return [...new Set(el('Words').value.split(/[，、,；;\n]+/).map(w=>w.trim()).filter(Boolean))]}
+ function values(){return {city:el('City').value.trim(),keywords:words(),start:+el('Start').value,pages:+el('Pages').value,limit:+el('Limit').value,fresh:el('Fresh').checked,personal:el('Personal').checked}}
+ function estimate(){
+  const v=values(),n=v.keywords.length
+  el('WordCount').textContent=n+' 个'
+  el('Estimate').textContent='第 '+v.start+' 至 '+(v.start+v.pages-1)+' 页，关键词最多核验 '+(n*v.limit)+' 条'+(v.personal?'，推荐池另核验最多 '+Math.min(v.limit,r.count)+' 条。':'。')
+ }
+ function load(v){
+  el('City').value=fixedCity||v.city;el('City').readOnly=!!fixedCity
+  el('Words').value=v.keywords.join('、')
+  for(const k of ['Start','Pages','Limit'])el(k).value=v[k.toLowerCase()]
+  for(const k of ['Fresh','Personal'])el(k).checked=v[k.toLowerCase()]
+  estimate()
+ }
+ function status(result){
+  if(!form.isConnected)return
+  if(result.problem){el('Msg').textContent=result.problem;return}
+  r=result
+  el('Pool').textContent=r.count+' 条链接'
+  el('RecStatus').textContent=r.message||'尚未读取推荐。'
+  el('Open').textContent=r.reading?'停止推荐读取':'打开 Chrome 推荐窗口'
+  el('Capture').disabled=!r.running
+  el('Forget').disabled=r.reading||!r.count
+  estimate()
+ }
+ load(r.settings);status(r)
+ form.oninput=()=>{el('Msg').textContent='修改尚未保存';estimate()}
+ el('Reset').onclick=()=>{load(r.defaults);form.oninput()}
+ el('Extend').onclick=()=>{
+  el('Words').value=[...new Set([...words(),'嵌入式软件','嵌入式开发','单片机','固件','MCU','驱动开发','物联网','智能硬件','软硬件','传感器','图像处理','数据采集','测控','工业视觉'])].join('、')
+  form.oninput()
+ }
+ async function manage(op){
+  try{status(await call(op))}catch(e){if(form.isConnected)el('Msg').textContent=e.message}
+ }
+ el('Open').onclick=()=>manage(r.reading?'Close':'Open')
+ el('Capture').onclick=()=>manage('Capture')
+ el('Forget').onclick=()=>{if(confirm('仅清空推荐池链接，保留已入库岗位？'))manage('Forget')}
+ const timer=setInterval(()=>{if(form.isConnected&&localDialog.open){if(r.reading)manage('Options')}else clearInterval(timer)},2500)
+ localDialog.addEventListener('close',()=>{clearInterval(timer);localDialog.style.width=''},{once:true})
+ async function save(launch){
+  if(!form.reportValidity())return
+  const settings=values()
+  if(launch&&!settings.keywords.length&&!(settings.personal&&r.count)){el('Msg').textContent='请添加关键词或先读取推荐链接。';return}
+  try{
+   el('Store').disabled=el('Launch').disabled=true
+   const res=await call('Save',{settings})
+   if(res.problem){el('Msg').textContent=res.problem;return}
+   el('Msg').textContent='已保存在本机'
+   if(!launch)return
+   localDialog.close()
+   if(fixedCity)await task('sxsSearch')
+   else await submit({action:'sxsSearch'})
+  }catch(e){if(form.isConnected)el('Msg').textContent=e.message}
+  finally{if(form.isConnected)el('Store').disabled=el('Launch').disabled=false}
+ }
+ el('Store').onclick=()=>save(false)
+ form.onsubmit=e=>{e.preventDefault();save(true)}
 }

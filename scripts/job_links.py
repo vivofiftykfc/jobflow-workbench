@@ -135,41 +135,84 @@ def sxs_detail(soup):
                 pay_min=int(pay[1]) if pay else None,pay_max=int(pay[2] or pay[1]) if pay else None,
                 open=bool(deadline and '投个简历' in txt('.resume_apply') and not re.search('职位已下线|已停止招聘|已截止',txt('.job-box'))))
 
-def sxs_search(city,keywords,today,stop,notify,limit=12):
+
+FEED='实习僧个性化推荐'
+DEFAULT_SEARCH=dict(keywords=[],start=1,pages=2,limit=12,fresh=True,personal=True,city='')
+
+
+def config(db,values=None):
+    db.execute('CREATE TABLE IF NOT EXISTS search_options (id INTEGER PRIMARY KEY, body TEXT)')
+    db.execute('CREATE TABLE IF NOT EXISTS recommended_links(code TEXT PRIMARY KEY, stamp TEXT)')
+    if values is not None:
+        if not isinstance(values,dict):raise ValueError('请重新填写搜索设置。')
+        words=values.get('keywords',[])
+        if not isinstance(words,list) or any(not isinstance(w,str) or len(w)>60 for w in words):
+            raise ValueError('每个关键词最多 60 字。')
+        words=list(dict.fromkeys(w.strip() for w in words if w.strip()))
+        if len(words)>100 or FEED in words or (not words and not values.get('personal')):
+            raise ValueError('请填写 1 至 100 个关键词，或启用推荐来源。')
+        city=values.get('city','').strip()
+        if not city or len(city)>20:raise ValueError('请填写城市。')
+        settings=dict(keywords=words,city=city,personal=values.get('personal') is True,fresh=values.get('fresh') is True)
+        for field,hi in (('start',999),('pages',50),('limit',300)):
+            v=values.get(field)
+            if type(v)!=int or not 1<=v<=hi:raise ValueError('请检查起始页、页数与核验上限。')
+            settings[field]=v
+        db.execute('INSERT OR REPLACE INTO search_options VALUES(1,?)',(json.dumps(settings,ensure_ascii=False),))
+    row=db.execute('SELECT body FROM search_options WHERE id=1').fetchone()
+    return json.loads(row[0]) if row else dict(DEFAULT_SEARCH)
+
+
+def recommendation_urls(db):
+    return ['https://www.shixiseng.com/intern/'+code for code, in db.execute(
+        "SELECT code FROM recommended_links ORDER BY stamp DESC,rowid DESC LIMIT 1000")
+        if re.fullmatch('inn_[a-z0-9]+',code)]
+
+
+def sxs_search(city,keywords,today,stop,notify,limit=12,*,start=1,pages=2,known=(),recommended=(),progress=None):
     from bs4 import BeautifulSoup
     from urllib.parse import urlencode
     seen=set()
-    for word in keywords:
+    known=set(known)
+    for word in ([FEED] if recommended else [])+list(keywords):
         if stop():return
         queue=[]
         errors=0
         rows=[]
-        for page in (1,2):
-            if stop():return
-            url='https://www.shixiseng.com/interns?'+urlencode(dict(keyword=word,city=city,page=page))
-            try:
-                links=sxs_links(BeautifulSoup(download(url)[0],'html.parser'))
-            except Exception:
-                errors+=1
-                break
-            fresh=[x for x in links if x not in seen and x not in queue]
-            if not fresh:break
-            queue.extend(fresh)
-            if len(queue)>=limit:break
-            time.sleep(1)
-        queue=[(link,0) for link in queue]
+        fetched=0
+        if word==FEED:
+            queue=list(dict.fromkeys(recommended))
+        else:
+            for page in range(start,start+pages):
+                if stop():return
+                url='https://www.shixiseng.com/interns?'+urlencode(dict(keyword=word,city=city,page=page))
+                try:
+                    soup=BeautifulSoup(download(url)[0],'html.parser')
+                    links=sxs_links(soup)
+                    fetched+=1
+                except Exception:
+                    errors+=1
+                    break
+                fresh=[x for x in links if x not in seen and x not in queue]
+                queue.extend(fresh)
+                if not links or soup.select_one('.el-pagination .btn-next[disabled]'):break
+                if sum(x not in known for x in queue)>=limit:break
+                if page+1<start+pages:time.sleep(1)
+        queue=[(link,0) for link in sorted(queue,key=lambda url:url in known)]
         count=0
         while queue and count<limit:
             if stop():break
             url,depth=queue.pop(0)
             if url in seen:continue
             seen.add(url);count+=1
+            if progress:progress(word,fetched,count)
             time.sleep(1)
             try:
                 soup=BeautifulSoup(download(url)[0],'html.parser')
                 job=sxs_detail(soup)
-                if not depth:
-                    queue[:0]=[(link,1) for link in sxs_links(soup) if link not in seen][:3]
+                if not depth and word!=FEED:
+                    queue.extend((link,1) for link in sxs_links(soup)[:3] if link not in seen)
+                    queue.sort(key=lambda pair:pair[0] in known)
                 if job['open'] and job['deadline']>=today and city in job['city']:
                     rows.append(dict(job,url=url,observed=today))
             except Exception:

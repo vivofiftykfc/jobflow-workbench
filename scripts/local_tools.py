@@ -140,29 +140,129 @@ def collect(page, db):
     message=f'{stamp()} · 本轮读取 {len(seen)} 条'
 
 
-def run(path, folder, chat):
-    global message
+
+# Capture only job permalinks from visible recommendation cards.
+RECOMMENDED=r"""allVisible=>{
+ const visible=n=>n.getClientRects().length>0&&getComputedStyle(n).visibility!=='hidden'
+ const labels=/^(?:为你推荐|为您推荐|推荐职位|推荐岗位|猜你喜欢|个性化推荐|智能推荐|猜你感兴趣|匹配推荐|专属推荐|推荐实习|你可能感兴趣|推荐给你|推荐工作|我的推荐|职位推荐|岗位推荐|推荐)(?:\s*[（(]?\d+[）)]?)?$/
+ const roots=[]
+ for(const el of document.querySelectorAll('h1,h2,h3,h4,h5,span,a,button,li,div,p')){
+   if(!visible(el)||el.childElementCount>3||!labels.test(el.innerText.trim()))continue
+   if(el.matches('[role="tab"][aria-selected="false"]'))continue
+   if(el.matches('[role=tab],a,button')&&!el.matches('.active,.is-active,[aria-selected=true]'))continue
+   let root=el
+   for(let i=0;i<5&&root&&root!==document.body;i++,root=root.parentElement){
+     if(root.querySelector('a[href*="/intern/"]')){roots.push(root);break}
+   }
+ }
+ const codes=new Set()
+ for(const root of allVisible?[document]:roots){
+   for(const a of root.querySelectorAll('a[href*="/intern/"]')){
+     if(!visible(a))continue
+     const u=new URL(a.href,location.href)
+     if(u.protocol!=='https:'||!['www.shixiseng.com','m.shixiseng.com','shixiseng.com'].includes(u.hostname))continue
+     const match=u.pathname.match(/^\/intern\/(inn_[a-z0-9]+)\/?$/)
+     if(match)codes.add(match[1])
+   }
+ }
+ return Array.from(codes).slice(0,200)
+}"""
+rec_event=threading.Event()
+rec_status=''
+rec_running=False
+rec_capture=threading.Event()
+
+
+def read_recommended(ctx,db):
+    global rec_status
+    manual=rec_capture.is_set()
+    rec_capture.clear()
+    codes=set()
+    login=False
+    for tab in list(ctx.pages):
+        u=urlsplit(tab.url)
+        if u.scheme!='https' or u.hostname not in ('www.shixiseng.com','shixiseng.com','m.shixiseng.com'):continue
+        if not re.fullmatch(r'/|/interns/?|/(?:recommend|recommendation|recommendations|intern|index)(?:/.*)?',u.path):continue
+        try:
+            current=manual and tab.evaluate("document.visibilityState==='visible'")
+            if manual and not current:continue
+            if not manual and tab.evaluate(r"()=>/登录\s*\/\s*注册|扫码登录|学生账号登录/.test(document.body.innerText)"):
+                login=True
+                continue
+            codes.update(k for k in tab.evaluate(RECOMMENDED,current) if re.fullmatch('inn_[a-z0-9]+',k))
+        except Exception:continue
+    if codes:
+        with db:
+            db.executemany('INSERT OR REPLACE INTO recommended_links VALUES(?,?)',[(k,stamp()) for k in sorted(codes)])
+        rec_status=f'本次读取 {len(codes)} 条'+('可见职位链接' if manual else '推荐链接')
+    elif login:rec_status='请先在工作台专用 Chrome 窗口登录实习僧，再打开推荐区。'
+    else:
+        rec_status='未读取到推荐卡片。请在独立窗口登录并打开推荐区，必要时点「读取当前页职位」。'
+
+
+def reader_action(db,data):
+    import job_links
+    global message,thread,rec_status
+    action=data['action']
+    with lock:
+        try:
+            cfg=job_links.config(db,data.get('settings') if action=='sxsSave' else None)
+        except ValueError as exc:return dict(problem=str(exc))
+        if action=='sxsOpen':
+            rec_event.set()
+            rec_status='正在打开推荐窗口'
+            if not thread or not thread.is_alive():
+                path=db.execute('PRAGMA database_list').fetchone()[2]
+                stop.clear()
+                thread=threading.Thread(target=run,args=(path,path+'.browser',False,True),daemon=True)
+                thread.start()
+        if action=='sxsCapture':
+            if not rec_running:return dict(problem='请先打开推荐窗口。')
+            rec_capture.set()
+            rec_status='正在读取当前页职位'
+        if action=='sxsClose':
+            rec_status='已停止读取。已保存的推荐链接仍可参与搜索。'
+            rec_event.clear()
+            rec_capture.clear()
+        if action=='sxsForget':
+            db.execute('DELETE FROM recommended_links')
+            rec_status='已清空链接，已入库岗位不受影响。'
+        urls=job_links.recommendation_urls(db)
+        return dict(settings=cfg,defaults=job_links.DEFAULT_SEARCH,count=len(urls),reading=rec_event.is_set(),
+                    running=rec_running,message=rec_status)
+
+
+def run(path, folder, chat, only_recs=False):
+    global message,rec_status,rec_running
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
-            ctx=None
-            for channel in ('msedge','chrome',None):
-                try:
-                    ctx=pw.chromium.launch_persistent_context(str(folder),channel=channel,headless=False,
-                        accept_downloads=False,args=['--disable-sync'])
-                    break
-                except Exception:
-                    continue
-            if not ctx:
-                message='请安装 Edge、Chrome 或 Playwright Chromium'
+            try:
+                ctx=pw.chromium.launch_persistent_context(str(folder)+'.chrome',channel='chrome',
+                    headless=False,accept_downloads=False,args=['--disable-sync'])
+            except Exception:
+                message='无法启动 Chrome，请确认已安装并关闭重复的工作台同步窗口。'
+                rec_status=message
                 return
             db=sqlite3.connect(path,timeout=10)
             try:
                 page=ctx.pages[0] if ctx.pages else ctx.new_page()
-                page.goto(DELIVERED,wait_until='domcontentloaded',timeout=45000)
-                deadline=0
+                if not only_recs:
+                    page.goto(DELIVERED,wait_until='domcontentloaded',timeout=45000)
+                deadline=rec_deadline=0
                 while not stop.is_set() and ctx.pages:
-                    if time.monotonic()>=deadline:
+                    if rec_event.is_set():
+                        if not rec_running:
+                            rec_page=page if only_recs else ctx.new_page()
+                            rec_running=True
+                            try:rec_page.goto('https://www.shixiseng.com/',wait_until='domcontentloaded',timeout=30000)
+                            except Exception:rec_status='推荐首页未能加载，请在独立窗口检查网络或登录状态。'
+                        if rec_capture.is_set() or time.monotonic()>=rec_deadline:
+                            read_recommended(ctx,db)
+                            rec_deadline=time.monotonic()+12
+                    elif only_recs:break
+                    else:rec_running=False
+                    if not only_recs and time.monotonic()>=deadline:
                         if page.is_closed() or not page.url.startswith(DELIVERED):
                             message='请在同步窗口登录并回到投递记录页'
                         else:
@@ -189,13 +289,21 @@ def run(path, folder, chat):
         message='同步已停止'
     except ImportError:
         message='请先安装 Python playwright'
+        rec_status=message
     except Exception:
         message='同步窗口已关闭或网页不可用，原记录已保留'
+        if rec_event.is_set():rec_status='推荐窗口无法使用。请关闭重复的同步窗口，再试一次。'
+    finally:
+        if rec_running and rec_event.is_set():rec_status='Chrome 推荐窗口已关闭，本机已保存的链接仍可使用。'
+        rec_running=False
+        rec_event.clear()
+        rec_capture.clear()
 
 
 def action(db, data):
     global thread,message
     op=data['action']
+    if op in ('sxsOptions','sxsSave','sxsOpen','sxsCapture','sxsClose','sxsForget'):return reader_action(db,data)
     if op=='metro':
         with urlopen('https://map.amap.com/service/subway?srhdata=1100_drw_beijing.json',timeout=10) as r:
             lines=json.loads(r.read(4000000))['l']
@@ -213,4 +321,4 @@ def action(db, data):
                 thread.start()
         elif op=='stop':
             stop.set()
-        return dict(message=message,running=bool(thread and thread.is_alive()),rows=snapshot(db))
+        return dict(message=('推荐窗口运行中，需切换投递同步时请先停止推荐读取。' if rec_running and not message.startswith('正在打开本机同步窗口') and message in ('未启动','同步已停止') else message),running=bool(thread and thread.is_alive()),rows=snapshot(db))

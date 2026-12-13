@@ -56,6 +56,10 @@ async function submit(data){
  try{
  $('notice').textContent='处理中…'
  const r=await api(data)
+ if(data.action==='sxsSearch'){
+   $('notice').textContent='实习僧检索中，可在运行记录查看进度。'
+   while((await api({action:'sxsStatus'})).busy)await new Promise(resolve=>setTimeout(resolve,2000))
+ }
  if(r.id)selected=r.id
  if(data.action==='import'){for(const k of ['query','stage','days','pay'])$(k).value='';only=false}
  if(open)$('dlg').close()
@@ -90,9 +94,7 @@ function draw(){
  D.versions.filter(v=>v.job===x.id).map(v=>'<details><summary>'+e(v.stamp)+'</summary><button onclick="version('+v.id+')">编辑并另存</button> <button onclick="printVersion('+v.id+')">打印 / PDF</button><pre>'+e(v.body)+'</pre></details>').join('')+
  '<h3>最近操作</h3>'+D.events.filter(v=>v.job===x.id).map(v=>'<p><small>'+e(v.stamp)+'</small>'+e(v.message)+'</p>').join('')
 }
-function searchSxs(){
- modal('实习僧找岗','<p>按城市与关键词读取实习僧公开岗位和相似职位。最多核验 12 条详情，仅收录有投递入口且在有效期内的岗位。</p><label>城市<input required maxlength="20" name="city"></label><label>岗位关键词<input required maxlength="40" name="keyword"></label>',v=>submit({action:'sxsSearch',...v}))
-}
+function searchSxs(){return openSxsOptions()}
 function publicSearch(){
  modal('公开岗位检索','<p>使用模型设置中的 ChatGPT 官方订阅或 OpenAI API，检索并收录最多 10 条公开职位。请只填公开条件，不要填写住址或联系方式。</p><label>岗位、城市或企业<input required maxlength="240" name="query" placeholder="城市、方向及公开要求"></label>',v=>submit({action:'publicSearch',...v}))
 }

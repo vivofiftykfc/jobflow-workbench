@@ -59,6 +59,52 @@ class WorkbenchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             job_links.extract(markup*2)
 
+    def test_search_settings_and_fresh_priority(self):
+        import job_links
+        cfg=dict(city='示例市',keywords=['测试','测试','开发'],start=3,pages=2,limit=1,personal=True,fresh=True)
+        options=w.change(self.db,dict(action='sxsSave',settings=cfg))
+        self.assertEqual(options['settings']['keywords'],['测试','开发'])
+        self.assertEqual(w.change(self.db,dict(action='sxsOptions'))['settings']['start'],3)
+        self.assertIn('problem',w.change(self.db,dict(action='sxsSave',settings=dict(cfg,limit=0))))
+        host='https://www.shixiseng.com/intern/inn_'
+        visits=[]
+        page='<div class="new_job_name">Sample</div><a class="com-name">Example</a><div class="job_detail">Text</div><span class="job_position">示例市</span><div class="content_left">截止日期：2099-01-01</div><div class="resume_apply">投个简历</div>'
+        def get(url):
+            visits.append(url)
+            if '/interns?' in url:
+                return ('<a href="/intern/inn_old">Old</a>' if 'page=3' in url else '<a href="/intern/inn_new">New</a>'),None
+            return page,None
+        results=[]
+        with patch.object(job_links,'download',side_effect=get),patch.object(job_links.time,'sleep'):
+            job_links.sxs_search('示例市',['测试'],'2098-01-01',lambda:False,lambda w,n,e,r:results.append((w,n,len(r))),
+                start=3,pages=2,limit=1,known=[host+'old'],recommended=[host+'rec'])
+        self.assertEqual(results,[(job_links.FEED,1,1),('测试',1,1)])
+        self.assertEqual(visits[0],host+'rec')
+        self.assertIn('page=3',visits[1])
+        self.assertIn('page=4',visits[2])
+        self.assertEqual(visits[3:],[host+'new'])
+
+    def test_synced_company_excluded(self):
+        import local_tools
+        k=w.upsert(self.db,self.row)
+        other=w.upsert(self.db,dict(self.row,company='Second',url='https://example.invalid/job/2'))
+        local_tools.save(self.db,[('inn_sample','Example','Different','已投递')])
+        self.db.commit()
+        self.assertEqual([x['id'] for x in w.state(self.db)['jobs']],[other])
+        self.assertTrue(self.db.execute('SELECT 1 FROM jobs WHERE id=?',(k,)).fetchone())
+
+    def test_recommendations_only_store_valid_codes(self):
+        import local_tools, job_links
+        from types import SimpleNamespace
+        job_links.config(self.db)
+        tab=SimpleNamespace(url='https://www.shixiseng.com/',evaluate=lambda script,*a:
+            ['inn_example','inn_example','bad'] if script==local_tools.RECOMMENDED else False)
+        local_tools.read_recommended(SimpleNamespace(pages=[tab]),self.db)
+        self.assertEqual(job_links.recommendation_urls(self.db),['https://www.shixiseng.com/intern/inn_example'])
+        w.change(self.db,dict(action='sxsForget'))
+        self.assertFalse(job_links.recommendation_urls(self.db))
+
+
     def test_public_recommendations(self):
         import job_links
         link='<a href="/intern/inn_example">Example</a>'

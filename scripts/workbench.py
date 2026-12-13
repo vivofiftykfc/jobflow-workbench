@@ -1,5 +1,8 @@
 """Local job discovery and application ledger. Python 3.10+, standard library."""
 import argparse
+import threading
+import unicodedata
+from contextlib import closing
 import local_map
 import local_tools as local
 import portfolio
@@ -202,21 +205,50 @@ def public_search(db,query):
     return {'count':count}
 
 
+search_lock=threading.Lock()
+
+
+def search_sxs(path,cfg,recs,known):
+    import job_links
+    try:
+        with closing(sqlite3.connect(path,timeout=10)) as db:
+            def save(topic,count,errors,rows):
+                with db:
+                    for item in rows:
+                        item.update(pay=item['pay_min'],days=item['days_header'])
+                        upsert(db,item,'实习僧推荐' if topic==job_links.FEED else '实习僧')
+                    event(db,'',f'实习僧 · {topic} · 核验 {count} 条，收录 {len(rows)} 条，读取异常 {errors} 条')
+            job_links.sxs_search(cfg['city'],cfg['keywords'],now()[:10],lambda:False,save,
+                limit=cfg['limit'],start=cfg['start'],pages=cfg['pages'],known=known,recommended=recs)
+    except Exception:
+        with closing(sqlite3.connect(path,timeout=10)) as db,db:
+            event(db,'','实习僧读取中断，请检查依赖和网络。已完成批次保留。')
+    finally:
+        search_lock.release()
+
+
 def change(db, data):
     action = data["action"]
+    if action in ('sxsOptions','sxsSave','sxsOpen','sxsCapture','sxsClose','sxsForget'):
+        return local.action(db,data)
+    if action=='sxsStatus':
+        return dict(busy=search_lock.locked())
     if action=='sxsSearch':
         import job_links
-        city,word=data['city'].strip(),data['keyword'].strip()
-        if not 1<=len(city)<=20 or not 1<=len(word)<=40:raise ValueError()
-        result={}
-        def save(topic,count,errors,rows):
-            for item in rows:
-                item.update(pay=item['pay_min'],days=item['days_header'])
-                upsert(db,item,'实习僧')
-            event(db,'',f'实习僧 · 核验 {count} 条，收录 {len(rows)} 条，读取异常 {errors} 条')
-            result['count']=len(rows)
-        job_links.sxs_search(city,[word],now()[:10],lambda:False,save)
-        return result
+        cfg=job_links.config(db)
+        if 'keyword' in data:
+            cfg=job_links.config(db,dict(cfg,keywords=[data['keyword']],city=data['city']))
+        recs=job_links.recommendation_urls(db) if cfg['personal'] else []
+        if not cfg['city'] or not (recs or cfg['keywords']):raise ValueError()
+        path=db.execute('PRAGMA database_list').fetchone()[2]
+        known={row[0] for row in db.execute('SELECT url FROM jobs')} if cfg['fresh'] else set()
+        if not search_lock.acquire(False):raise ValueError()
+        try:
+            threading.Thread(target=search_sxs,args=(path,cfg,recs,known),daemon=True).start()
+        except Exception:
+            search_lock.release()
+            raise
+        return dict(busy=True)
     if action=="publicSearch":
         return public_search(db,data['query'].strip())
     if action=="portfolio":
@@ -288,6 +320,13 @@ def state(db):
             stage={"applied":"已投递","offer":"录用","interview":"面试","talent_pool":"已进入人才库","rejected":"未通过"}[local.stage(a["status"])]
             if item["stage"] not in ("录用","已进入人才库","未通过","暂缓") and not (item["stage"]=="面试" and stage=="已投递"):
                 item["stage"]=stage
+    def company(name):
+        return re.sub(r'[\W_]+','',unicodedata.normalize('NFKC',name).casefold())
+    applied={'已投递','面试','录用','已进入人才库','未通过'}
+    blocked={company(x['company']) for x in out['jobs'] if x['stage'] in applied}
+    blocked.update(company(a['company']) for a in out['applications'])
+    blocked.discard('')
+    out['jobs']=[x for x in out['jobs'] if x['stage'] in applied or company(x['company']) not in blocked]
     jobs={x['id']:x for x in out['jobs']}
     protected={k for k,x in jobs.items() if x['stage'] not in ('待筛选','未通过') or x.get('platform')}
     with db:

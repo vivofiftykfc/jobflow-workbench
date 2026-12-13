@@ -269,13 +269,13 @@ def render(blocks,style):
     from playwright.sync_api import sync_playwright
     import pymupdf
     with sync_playwright() as pw:
-        for channel in ('msedge','chrome',None):
+        for channel in ('chrome',None):
             try:
                 browser=pw.chromium.launch(channel=channel)
                 break
             except Exception:
                 if not channel:
-                    raise ValueError('请安装 Edge 或 Playwright Chromium。')
+                    raise ValueError('请安装 Chrome 或 Playwright Chromium。')
         page=browser.new_page(viewport={'width':794,'height':1123},java_script_enabled=False,offline=True)
         page.route('**/*',lambda route:route.abort())
         page.emulate_media(media='print')
