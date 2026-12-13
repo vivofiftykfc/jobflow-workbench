@@ -192,6 +192,26 @@ class WorkbenchTests(unittest.TestCase):
         pf.action(self.db,dict(op='studyLevels',values={'模型训练':None}))
         self.assertEqual(mastery.profile(self.db,docs,pf.skills,pf.SKILLS)['模型训练']['current'],0)
 
+    def test_native_layout(self):
+        import resume_layout as layout
+        from bs4 import BeautifulSoup
+        raw=b"""<style>.project{color:navy}</style><body><header>Sample</header>
+        <section><article class="project"><h3>One</h3><ul><li>First</li><li>Second</li></ul></article>
+        <article class="project"><h3>Two</h3><ul><li>Third</li></ul></article></section>
+        <script>bad()</script></body>"""
+        self.db.execute("INSERT INTO evidence(id,kind,name,filename,raw) VALUES(1,'原始简历','sample','sample.html',?)",(raw,))
+        style,blocks=layout.native(self.db,1)
+        self.assertEqual(style['editable'],[2,3,5])
+        self.assertEqual(blocks[0],'Sample')
+        with self.assertRaises(ValueError):
+            layout.set_order(style,{'p1':[2,5]})
+        layout.set_order(style,{'projects':[4,1],'p1':[3,2]})
+        blocks[3]='Second revised'
+        doc=BeautifulSoup(layout.document(blocks,style),'html.parser')
+        self.assertEqual(doc.header.text,'Sample')
+        self.assertEqual([t.text for t in doc.select('li')],['Third','Second revised','First'])
+        self.assertIsNone(doc.script)
+
     def test_html_layout(self):
         import resume_layout
         raw=b'<style>.project {color:navy}</style><script>window.bad()</script><p>old text</p>'

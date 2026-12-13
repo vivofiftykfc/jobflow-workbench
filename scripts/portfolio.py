@@ -223,6 +223,7 @@ def action(db,data):
         cfg['start']=dt.date.fromisoformat(start).isoformat() if start else ''
         cfg['degree']=data.get('degree','')
         cfg['resumeLayout']=settings(db).get('resumeLayout')
+        cfg['nativeResume']=settings(db).get('nativeResume',False)
         if cfg['degree'] not in LEVELS:raise ValueError()
         db.execute('INSERT OR REPLACE INTO fit_settings VALUES(1,?)',(json.dumps(cfg),))
     elif op=='add':
@@ -304,7 +305,8 @@ def short_jd(x,role):
     topics=[
         (r'电气|电控|电力电子|电机控制|electrical engineer','电气研发'),
         (r'机械|结构设计|结构研发|机械臂设计|mechanical engineer','机械研发'),
-        (r'硬件测试|硬件验证|板级测试','硬件测试'),(r'测开|测试|质量保障|\bqa\b|test engineer','软件测试'),
+        (r'硬件测试|硬件验证|板级测试|整机测试|设备测试|器械测试|传感器测试|样机验证','硬件测试'),(r'测开|测试|质量保障|\bqa\b|test engineer','软件测试'),
+        (r'测控|仪器仪表|LabVIEW','仪器与测控'),
         ('端侧|模型部署|推理优化|推理交付|训推优化|AI编译器','模型部署'),
         ('系统运维|运维工程|devops|网络工程|网络系统|云计算','网络与运维'),
         ('高精地图|智能座舱|自动驾驶','智能汽车'),

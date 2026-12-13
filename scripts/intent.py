@@ -15,6 +15,7 @@ import resume_layout
 import mastery
 
 CODEX_ONLY = False
+LOCKED_TEMPLATE = None
 _lock = threading.Lock()
 _workers = {}
 _pdf_lock = threading.Lock()
@@ -148,7 +149,11 @@ def generate(db,x,request):
                          (x['id'],request['version'])).fetchone()
         blocks = json.loads(old[0])
         i = request['part']
+        if request.get('layout',{}).get('body') and i not in request['layout']['editable']:
+            raise ValueError('请在原件中调整固定信息，模型只修改项目、技能及成果。')
         payload.update(指定段落=blocks[i],修改意见=request['note'])
+        if request.get('layout',{}).get('body'):
+            payload.update(原版要求='只修改本条措辞和详略。保留技能分类前缀、成果等级、个人分工和技术型号，不换行。')
         model,out = ask(db,payload,['revision','greeting'])
         if out['revision'] == blocks[i]:
             raise ValueError('该段没有变化，请换一条更具体的修改意见。')
@@ -159,7 +164,12 @@ def generate(db,x,request):
         blocks=request['source'].copy()
         refs=portfolio.report(db,[x])['fits'][x['id']]['refs']
         candidates={str(i):b for i,b in enumerate(blocks) if i and len(b)>=5}
-        payload.update(底稿段落=candidates,补充证据=[r['line'][:300] for r in refs][:12])
+        if request.get('layout',{}).get('body'):
+            layout=request['layout']
+            candidates={str(i):blocks[i] for i in layout['editable']}
+            payload.update(项目名称=layout['labels'],原顺序=layout.get('groups',{}),技能分类=layout.get('categories',{}),
+                版式说明='以原版为准，edits 里只改给出的编号。项目经历按岗位相关性调整详略，重点保留方法与验证，次要内容精简。技能行必须保留分类前缀。奖项名称、等级、归属和数字不得改变。不要加标题或项目符号。每条不超过原长度。另在 edits 内放 order 对象，按原顺序提供的分组名和编号作组内全排列，projects 是项目顺序，p 加编号是项目内部条目，skills 为技能，awards 为荣誉，other 为其他项目。不能跨组移动。不需要调整的组可省略。')
+        payload.update(底稿段落=candidates,补充证据=[] if request.get('layout',{}).get('body') else [r['line'][:300] for r in refs][:12])
         model,out=ask(db,payload,['edits','greeting'])
         try:
             edits=json.loads(out['edits'])
@@ -167,15 +177,25 @@ def generate(db,x,request):
             raise ValueError('模型未按段落返回修改，请重试。')
         if not isinstance(edits,dict):
             raise ValueError('模型未返回段落对照，请重试。')
+        if request.get('layout',{}).get('body'):
+            resume_layout.set_order(request['layout'],edits.pop('order',{}))
         for key,text in edits.items():
             if key not in candidates or not isinstance(text,str) or not text.strip():
                 raise ValueError('模型返回了无效的段落编号或空段落。')
             blocks[int(key)]=text.strip()
-        if blocks==request['source']:
+        if blocks==request['source'] and not request.get('layout',{}).get('order'):
             raise ValueError('模型未改动底稿，请调整约束后重试。')
         sources='\n'.join([*candidates.values(),*payload['补充证据']])
         changed='\n'.join(edits.values())
     numbers=lambda s:set(re.findall(r'\d+(?:\.\d+)?%?',s))
+    if request.get('layout',{}).get('body'):
+        style=request['layout']
+        for part,(before,after) in enumerate(zip(request['source'],blocks)):
+            if before==after:continue
+            if part not in style['editable'] or '\n' in after or numbers(after)-numbers(before):
+                raise ValueError('模型更改了固定字段或引入新数字，未保存。')
+            if part in style.get('groups',{}).get('awards',[]) and numbers(before)!=numbers(after):
+                raise ValueError('模型更改了成果编号或时间，未保存。')
     if numbers(changed)-numbers(sources):
         raise ValueError('模型引入了新数字，未保存。请核对材料或重试。')
     greeting=out['greeting']
@@ -291,6 +311,19 @@ def action(db,d):
     init(db)
     path=db.execute('PRAGMA database_list').fetchone()[2]
     op,key=d['op'],str(d.get('job',''))
+    if op=='intentSource':
+        try:
+            layout,blocks=resume_layout.native(db,int(d['layout']))
+            result=dict(blocks=blocks,editable=layout['editable'])
+            if d.get('preview'):
+                import pymupdf
+                with _pdf_lock:
+                    content,_=resume_layout.render(blocks,layout)
+                    with pymupdf.open(stream=content,filetype='pdf') as doc:
+                        result['preview']=encode(doc[0].get_pixmap(matrix=pymupdf.Matrix(1.4,1.4)).tobytes('png'))
+            return result
+        except (ValueError,ImportError) as exc:
+            return dict(problem=str(exc))
     if op=='intentRead':
         import pymupdf as pdf
         r=db.execute('SELECT * FROM intent_versions WHERE job=? AND id=?',(key,int(d['version']))).fetchone()
@@ -363,10 +396,24 @@ def action(db,d):
             if len(prompt)>2000:
                 return dict(problem='提示词最多 2000 字。')
             try:
-                source=prepare(db,base)
                 selected=d.get('layout',portfolio.settings(db).get('resumeLayout'))
-                if selected:
-                    source['layout']=resume_layout.stylesheet(db,int(selected))
+                if LOCKED_TEMPLATE:
+                    selected=LOCKED_TEMPLATE
+                    if not d.get('native') or d.get('layout')!=selected:
+                        return dict(problem='本机已锁定原版 HTML，请刷新页面后再生成。')
+                if d.get('native') is True and selected:
+                    style,original=resume_layout.native(db,int(selected))
+                    blocks=d.get('source') or original
+                    if not isinstance(blocks,list) or len(blocks)!=len(original) or not all(isinstance(b,str) and b.strip() for b in blocks) or sum(map(len,blocks))>16000:
+                        return dict(problem='请保留原版段落，正文不超过 16000 字。')
+                    if any(b!=original[i] and i not in style['editable'] for i,b in enumerate(blocks)):
+                        return dict(problem='请保持页眉、教育背景、分区标题和职责原样。')
+                    source=dict(base=selected,name=style['name'],layout=style,source=blocks,
+                                original='\n\n'.join(original),digest=None)
+                else:
+                    source=prepare(db,base)
+                    if selected:
+                        source['layout']=resume_layout.stylesheet(db,int(selected))
             except ValueError as exc:
                 return dict(problem=str(exc))
             if CODEX_ONLY:
@@ -406,6 +453,10 @@ def action(db,d):
                 if not record or not 0<=i<len(json.loads(record[1])) or not 1<=len(note)<=1600:
                     raise ValueError()
                 details=json.loads(record[2])
+                if LOCKED_TEMPLATE and (not details.get('layout',{}).get('body') or details['layout']['id']!=LOCKED_TEMPLATE):
+                    return dict(problem='旧版本不符合当前原版要求，请先用原版重新生成。')
+                if details.get('layout',{}).get('body') and i not in details['layout']['editable']:
+                    return dict(problem='原版固定区域不会发送给模型，请选择项目、技能或成果条目。')
                 details.pop('replace',None)
                 details.update(task=uuid.uuid4().hex,version=v,part=i,note=note,provider=d.get('provider'))
                 db.execute("""UPDATE intent_jobs SET status='等待生成',snapshot=?,request=?,error='' WHERE job=?""",
@@ -423,7 +474,7 @@ def action(db,d):
         docs=[dict(r) for r in db.execute('SELECT id,name,notes FROM evidence WHERE confirmed=1 ORDER BY id DESC')]
         knowledge=mastery.profile(db,docs,portfolio.skills,portfolio.SKILLS)
         holds=mastery.held_tasks(db,knowledge,portfolio.skills)
-        return dict(templates=resume_layout.templates(db),layout=portfolio.settings(db).get('resumeLayout'),
+        return dict(templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
                     group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(readiness=mastery.assess(json.loads(r['snapshot']),knowledge,portfolio.skills,holds),job=r['job'],status=r['status'],error=r['error'],version=r['current'],
                                **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})

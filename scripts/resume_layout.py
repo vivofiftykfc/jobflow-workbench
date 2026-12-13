@@ -20,7 +20,134 @@ def stylesheet(db,key):
     return dict(css=css,name=row[1],id=key)
 
 
+def native(db,key):
+    """Extract distinct visible blocks from a local HTML resume, never its scripts."""
+    try:
+        from bs4 import BeautifulSoup, Comment
+    except ImportError:
+        raise ValueError('请先安装 beautifulsoup4 以读取原版 HTML。')
+    style=stylesheet(db,key)
+    raw=db.execute('SELECT raw FROM evidence WHERE id=?',(key,)).fetchone()[0]
+    soup=BeautifulSoup(raw.decode('utf-8-sig','replace'),'html.parser')
+    root=soup.body or soup
+    for t in root.select('script,style,noscript,template,iframe,object,embed,svg,math,form,head,link,meta,base,[hidden]'):
+        t.decompose()
+    for node in root.find_all(string=lambda x:isinstance(x,Comment)):
+        node.extract()
+    allowed=set('main section header footer article div span h1 h2 h3 h4 h5 h6 p ul ol li strong em b i br hr a small table tbody thead tr td th aside sup sub time'.split())
+    for t in root.find_all(True):
+        if t.name not in allowed:
+            t.unwrap()
+            continue
+        href=t.get('href','')
+        t.attrs={k:v for k,v in t.attrs.items() if k in ('class','id','lang','dir','colspan','rowspan')}
+        if t.name=='a' and re.match(r'^(?:mailto:|tel:|https://)',href,re.I):
+            t['href']=href
+    blocks=[]
+    eligible=[]
+    labels={}
+    for t in root.select('header,.header,h1,h2,h3,h4,.section-head,.project-top,.role,.skill-row,.skills>div,.edu-block,.edu,.major,.school,.contact,.links,li,p,td,.result-note,.detail'):
+        if t.find_parent(attrs={'data-part':True}):continue
+        text=re.sub(r'\s+',' ',t.get_text()).strip()
+        if not text:continue
+        i=len(blocks)
+        blocks.append(text)
+        t['data-part']=str(i)
+        if t.name in ('li','p') and t.find_parent(['article','section','div']) and not t.find_parent('header'):
+            project=t.find_parent('article') or t.find_parent(class_='project')
+            if project and not t.select_one('a') and 'role' not in t.get('class',[]):
+                eligible.append(i)
+                title=project.select_one('h3,.project-top')
+                labels[str(i)]=title.get_text(strip=True)[:100] if title else ''
+    groups={}
+    def ids(tags):
+        return [int(t['data-part']) for t in tags if t.has_attr('data-part')]
+    projects=root.select('article.project,div.project')
+    heads=[]
+    for project in projects:
+        title=project.select_one('h3[data-part],.project-top[data-part]')
+        if title:
+            key=int(title['data-part'])
+            heads.append(key)
+            groups['p'+str(key)]=ids(project.select('li'))
+    groups['projects']=heads
+    groups['skills']=ids(root.select('.skill-row,.skills>div'))
+    for i,section in enumerate(root.select('ul.honors,ol.honors')):
+        groups['awards' if i==0 else 'other' if i==1 else 'other'+str(i)]=ids(section.select('li'))
+    extra=[i for k,items in groups.items() if k=='skills' or k=='awards' or k.startswith('other') for i in items]
+    eligible=sorted(set(eligible+extra))
+    # Never expose protected fields to the rewrite request.
+    eligible=[i for i in eligible if not re.search(r'@|1[3-9]\d{9}|联系方式|电话|邮箱|学号',blocks[i])]
+    groups={k:v for k,v in groups.items() if len(v)>1}
+    if not eligible or len(blocks)<2 or sum(map(len,blocks))>16000:
+        raise ValueError('请使用包含项目段落或列表的 HTML 简历，正文不超过 16000 字。')
+    style.update(body=root.decode_contents(),editable=eligible,labels=labels,groups=groups,
+                 categories={str(t['data-part']):t.select_one('.cat').get_text(strip=True) for t in root.select('.skill-row[data-part]') if t.select_one('.cat')})
+    return style,blocks
+
+
+def set_order(style,order):
+    if not isinstance(order,dict):
+        raise ValueError('模型返回的排序不是分组清单。')
+    valid={}
+    for name,items in order.items():
+        original=style.get('groups',{}).get(name)
+        if not original:continue
+        if not isinstance(items,list) or not all(str(i).isdigit() for i in items):
+            raise ValueError('模型返回了无效顺序。')
+        seq=list(map(int,items))
+        if sorted(seq)!=sorted(original):
+            raise ValueError('模型试图跨组调整或增删项目，已阻止。')
+        if seq!=original:valid[name]=seq
+    style['order']=valid
+
+
+def original_document(blocks,style):
+    from bs4 import BeautifulSoup
+    from difflib import SequenceMatcher
+    soup=BeautifulSoup(style['body'],'html.parser')
+    tags=soup.select('[data-part]')
+    if len(tags)!=len(blocks):
+        raise ValueError('请保留原 HTML 的段落数量。')
+    for tag,block in zip(tags,blocks):
+        if tag.select_one('.cat') and tag.select_one('.items'):
+            category=tag.select_one('.cat').get_text(strip=True)
+            if not block.startswith(category):raise ValueError('请保留技能分类原名。')
+            block=block[len(category):].strip()
+            tag=tag.select_one('.items')
+        nodes=list(tag.find_all(string=True))
+        text=''.join(map(str,nodes))
+        if re.sub(r'\s+',' ',text).strip()==block:continue
+        offsets=[0]
+        for node in nodes:offsets.append(offsets[-1]+len(node))
+        # Preserve unchanged emphasis and distribute replacements across original text runs.
+        boundaries=[0]*(len(text)+1)
+        for op,a,b,c,d in SequenceMatcher(None,text,block,autojunk=False).get_opcodes():
+            for j in range(a,b+1):
+                boundaries[j]=c+round((j-a)*(d-c)/max(1,b-a))
+        boundaries[0],boundaries[-1]=0,len(block)
+        for j,node in enumerate(nodes):
+            node.replace_with(block[boundaries[offsets[j]]:boundaries[offsets[j+1]]])
+    for name,seq in style.get('order',{}).items():
+        nodes=[tags[i].find_parent(class_='project') if name=='projects' else tags[i] for i in seq]
+        if not all(t is not None and t.parent is nodes[0].parent for t in nodes):
+            raise ValueError('请勿跨栏目移动简历内容。')
+        placeholders=[]
+        for child in list(nodes[0].parent.children):
+            if any(child is t for t in nodes):
+                slot=soup.new_tag('span')
+                child.replace_with(slot)
+                placeholders.append(slot)
+        for slot,t in zip(placeholders,nodes):
+            slot.replace_with(t)
+    return ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
+            '<style>'+style['css']+'</style><body>'+soup.decode_contents()+'</body></html>')
+
+
 def document(blocks,style):
+    if style.get('body'):
+        return original_document(blocks,style)
     esc=html.escape
     lines=blocks[0].splitlines()
     identity=re.split(r'\s*[|｜]\s*',lines[0],maxsplit=1)
@@ -95,19 +222,26 @@ def render(blocks,style):
         page=browser.new_page(viewport={'width':794,'height':1123},java_script_enabled=False,offline=True)
         page.route('**/*',lambda route:route.abort())
         page.emulate_media(media='print')
-        page.set_content(document(blocks,style))
+        page.set_default_timeout(8000)
+        source=document(blocks,style)
+        page.set_content(source)
         dims=page.evaluate("""()=>[...document.querySelectorAll('[data-part]')].map(e=>{
           const r=e.getBoundingClientRect();return [r.top,r.bottom,e.scrollWidth-e.clientWidth]})""")
         if len(dims)!=len(blocks) or any(b<=a or w>3 for a,b,w in dims):
             raise ValueError('请检查 HTML 模板，存在不可见或过宽段落。')
-        scale=min(1,1085/dims[-1][1])
+        scale=min(1,1085/max(r[1] for r in dims))
         if scale<.79:
             raise ValueError('底稿过长，请精简后生成或换用紧凑版式。')
-        if scale<1:
-            page.add_style_tag(content='main.page{margin-left:'+str((794/scale-794)/2)+'px!important}')
+        if style.get('body'):
+            scale=1
+        elif scale<1:
+            page.set_content(source.replace('</style>','main.page{margin-left:'+str((794/scale-794)/2)+'px!important}</style>',1))
+        dims=page.evaluate("""()=>[...document.querySelectorAll('[data-part]')].map(e=>{
+          const r=e.getBoundingClientRect();return [r.top,r.bottom,e.scrollWidth-e.clientWidth]})""")
+        indices=page.evaluate("[...document.querySelectorAll('[data-part]')].map(e=>Number(e.dataset.part))")
         pdf=page.pdf(format='A4',print_background=True,scale=scale)
         browser.close()
     with pymupdf.open(stream=pdf,filetype='pdf') as doc:
         if len(doc)!=1 or not doc[0].get_text().strip():
             raise ValueError('简历未能完整排在一页，请换模板或精简底稿。')
-    return pdf,[[i,0,a*.75*scale,b*.75*scale] for i,(a,b,w) in enumerate(dims)]
+    return pdf,[[indices[i] if style.get('body') else i,0,a*.75*scale,b*.75*scale] for i,(a,b,w) in enumerate(dims)]
