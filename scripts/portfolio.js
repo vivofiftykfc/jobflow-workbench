@@ -480,7 +480,11 @@ const intentUI=(()=>{
  .itSetup{padding:16px 20px;background:#f5f9f7;border-bottom:1px solid #dce5e0;display:grid;gap:9px}
  .itSetup select{max-width:min(380px,75vw);padding:8px}
  #intentPage .itSetup textarea{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:10px;font:inherit;resize:vertical;border:1px solid #c4d6cf;border-radius:5px}
- #itRedo{margin-left:auto;color:#953e29;border-color:#dabcb2}
+ #itRedo{margin-left:auto}#itClear,#itStop{color:#953e29;border-color:#dabcb2}
+ #intentPage [hidden]{display:none!important}
+ #intentPage .itSetup .itActions select{max-width:min(290px,70vw)}
+ #intentPage #itVersion{max-width:290px}
+ #intentPage .itSheet{max-width:min(920px,100%)}
  .itDiff{padding:12px 0;border-top:1px solid #dce5e0}
  .itDiff summary{cursor:pointer;font-weight:600;margin-bottom:8px}
  .itDiff pre{padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
@@ -490,7 +494,7 @@ const intentUI=(()=>{
  @media(max-width:800px){#intentPage .itGrid{display:flex;flex-direction:column;height:auto}#intentPage .itLeft,#intentPage .itRight{overflow:visible;padding:12px}#intentPage .itRight{order:-1}}
  `
  document.head.append(style)
- let config={},instructions=null,chosen=null
+ let config={},instructions=null,chosen=null,layout=null
  let query='',phase='',rows=[],timer,active='',version=0,seq=0,pendingEdit=false,provider='',model=''
  const current=()=>Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):D.jobs[selected]&&{...D.jobs[selected],id:selected}
  const has=id=>rows.some(r=>r.job===String(id))
@@ -514,7 +518,25 @@ const intentUI=(()=>{
   const res=await request(op,payload)
   if(!res.bases)throw Error('服务已升级，请重启工作台并刷新页面。')
   config=res;rows=res.rows;provider=res.provider;model=res.model;updateButtons()
-  if(visible()&&!active)list()
+  if(visible()&&!active){
+   if(payload.poll&&$('itPrompt')){
+    const old=$('itBody').scrollTop
+    const keep=$('itBody').querySelector('.itSetup')
+    const opened=[...box.querySelectorAll('[data-row] details[open]')].map(d=>d.closest('[data-row]').dataset.row)
+    const focused=keep.contains(document.activeElement)?document.activeElement:null
+    const pos=focused?.selectionStart,end=focused?.selectionEnd
+    list()
+    const fresh=box.querySelector('.itSetup')
+    for(const id of ['itRedo','itClear','itReset','itStop','itUpload']){
+     const button=keep.querySelector('#'+id),next=fresh.querySelector('#'+id)
+     if(button&&next)button.replaceWith(next)
+    }
+    fresh.replaceWith(keep)
+    opened.forEach(i=>{const el=box.querySelector('[data-row="'+i+'"] details');if(el)el.open=true})
+    if(focused){focused.focus({preventScroll:true});if(pos!=null)focused.setSelectionRange(pos,end)}
+    $('itBody').scrollTop=old
+   }else list()
+  }
   if(visible()&&active&&$('itNotice')){
    const r=rows.find(r=>r.job===active)
    if(!r){active='';list()}
@@ -522,7 +544,7 @@ const intentUI=(()=>{
    else if(r.error)$('itNotice').textContent=r.error
    else if(pendingEdit&&r.version!==version&&op==='List'){pendingEdit=false;await review(active,r.version)}
   }
-  if(rows.some(busy))timer=setTimeout(()=>sync().catch(warn),2200)
+  if(rows.some(busy))timer=setTimeout(()=>sync('List',{poll:true}).catch(warn),2200)
  }
  async function toggle(){
   const x=current()
@@ -589,13 +611,20 @@ const intentUI=(()=>{
   const panel=$('itSource')
   panel.hidden=false
   panel.innerHTML='<b>'+esc(file.name)+'</b> · 原件已保存到个人资料，核对后才能用于生成。<textarea rows="9" maxlength="16000" placeholder="未提取到文字，请粘贴简历正文并按段落换行。"></textarea><button class="main">确认内容并选为本轮底稿</button> <button>暂不使用</button>'
-  panel.querySelector('textarea').value=r.notes||r.original
+  let original=r.original
+  if(!r.notes&&/\.html?$/i.test(file.name)){
+   const doc=new DOMParser().parseFromString(original,'text/html')
+   doc.querySelectorAll('script,style,template,noscript').forEach(el=>el.remove())
+   original=[...doc.querySelectorAll('header,.header,.project,article,h2,.skills,.skills-grid,.edu,.edu-block,.honors')].map(el=>el.textContent.trim()).join('\n\n')||doc.body.textContent
+  }
+  panel.querySelector('textarea').value=r.notes||original
   panel.lastChild.onclick=()=>{panel.hidden=true}
   panel.querySelector('button').onclick=async()=>{
    const notes=panel.querySelector('textarea').value.trim()
    if(notes.length>16000||!notes.includes('\n'))return warn(Error('请将内容分段并控制在 16000 字内。'))
    try{
     await api('review',{key:saved.id,notes,confirmed:true})
+    if(/\.html?$/i.test(file.name))layout=saved.id
     chosen=saved.id
     await reload();await sync()
    }catch(e){warn(e)}
@@ -604,39 +633,51 @@ const intentUI=(()=>{
  function list(){
   const n=rows.filter(r=>!r.version&&!busy(r)).length
   const waiting=rows.filter(busy).length
+  const queue=rows.filter(r=>r.status==='等待生成').length
   const typing=document.activeElement?.id==='itQuery'
   $('itNotice').textContent=''
   const count=Object.keys(config.group).length
   const total=Object.values(config.group).flat().length
   const base=config.bases.some(b=>b.id===chosen)?chosen:config.base
-  $('itHead').innerHTML='<div class="grow"><h2>投递清单 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待生成 '+n+' 份　生成中 '+waiting+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><input id="itQuery" placeholder="搜索公司或岗位" aria-label="搜索期望投递" value="'+esc(query)+'"><select id="itPhase" aria-label="审核进度"><option value="">全部进度</option>'+['待生成','等待生成','生成中','待审核','已审核','失败'].map(t=>'<option>'+t+'</option>').join('')+'</select><button class="main" id="itBatch" '+(!n||waiting?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
+  $('itHead').innerHTML='<div class="grow"><h2>投递清单 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待生成 '+n+' 份　生成中 '+(waiting-queue)+' 份　排队 '+queue+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><input id="itQuery" placeholder="搜索公司或岗位" aria-label="搜索期望投递" value="'+esc(query)+'"><select id="itPhase" aria-label="审核进度"><option value="">全部进度</option>'+['待生成','等待生成','生成中','待审核','已审核','失败'].map(t=>'<option>'+t+'</option>').join('')+'</select><button class="main" id="itBatch" '+(!n||waiting?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
   $('itQuery').oninput=e=>{query=e.target.value;filterList()}
   if(typing)$('itQuery').focus()
   $('itPhase').value=phase
   $('itPhase').onchange=e=>{phase=e.target.value;filterList()}
-  async function launch(redo){
+  async function launch(redo,deleteFirst=false){
    const base=Number($('itBase').value)
    if(!base)return warn(Error('请先选择已确认的底稿，或上传简历源文件。'))
-   const action=redo?'将对'+(config.legacy?'升级前没有批次编号的当前':'最近一轮的')+count+' 个岗位重新生成，含已审核版本。每份成功后删除该岗位本轮旧稿（共 '+total+' 版），失败保留原稿。':'将生成全部 '+n+' 份待生成简历，包括筛选之外的岗位。'
+   const action=deleteFirst?'立即永久删除本轮 '+total+' 份简历、PDF 和消息，只为这 '+count+' 个岗位重新生成。失败也无法还原，确认继续？':redo?'将对'+(config.legacy?'升级前没有批次编号的当前':'最近一轮的')+count+' 个岗位重新生成，含已审核版本。每份成功后删除该岗位本轮旧稿（共 '+total+' 版），失败保留原稿。':'将生成全部 '+n+' 份待生成简历，包括筛选之外的岗位。'
    const external=['api','codex','openai'].includes(provider)
    if((redo||external||query||phase)&&!confirm(action+(external?'\n将向 '+(model||provider)+' 发送 JD、确认底稿正文、匹配证据和提示词。原始附件留在本机。':'')+'\n确认继续？'))return
    $('itNotice').textContent=''
-   $('itBatch').disabled=$('itRedo').disabled=true
-   try{await sync(redo?'Redo':'Batch',{base,prompt:$('itPrompt').value,provider,expected:config.group})}
+   $('itReset').disabled=$('itClear').disabled=$('itBatch').disabled=$('itRedo').disabled=true
+   try{await sync(redo?'Redo':'Batch',{base,prompt:$('itPrompt').value,provider,deleteFirst,layout:Number($('itLayout').value),expected:config.group})}
    catch(err){list();warn(err)}
   }
   $('itBatch').onclick=()=>launch(false)
   $('itBody').innerHTML='<section class="itSetup"><div class="itActions"><b>个人资料底稿</b><select aria-label="本轮简历底稿" id="itBase"><option value="">选择已确认的原始简历</option>'+
    config.bases.map(b=>'<option value="'+b.id+'" '+(b.id===base?'selected':'')+'>'+esc(b.name)+(b.id===config.base?' · 默认':'')+'</option>').join('')+'</select>'+
-   '<input hidden type="file" id="itFile" accept=".pdf,.docx,.txt,.md,.tex,.html"><button id="itUpload" '+(waiting?'disabled':'')+'>上传简历源文件</button><button id="itRedo" '+(!count||waiting?'disabled':'')+'>删除本轮简历并重新生成 · '+count+' 岗</button></div>'+
-   '<small>PDF、DOCX、TXT、Markdown 等按确认文本分段修改，PDF 统一排版。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
+   '<b>排版模板</b><select id="itLayout" aria-label="排版模板"><option value="0">基础文字版</option>'+(config.templates||[]).map(t=>'<option value="'+t.id+'" '+(t.id===(layout??config.layout)?'selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select>'+
+   '<input hidden type="file" id="itFile" accept=".pdf,.docx,.txt,.md,.tex,.html"><button id="itUpload" '+(waiting?'disabled':'')+'>上传简历源文件</button><button id="itRedo" '+(!count||waiting?'disabled':'')+'>重新生成本轮 · '+count+' 岗</button><button id="itReset" '+(!count||waiting?'disabled':'')+'>先删再生成 · '+count+' 岗</button><button id="itStop" '+(waiting?'':'hidden')+'>停止生成 · '+waiting+'</button><button id="itClear" '+(count?'':'disabled')+'>删除本轮简历 · '+total+' 版</button></div>'+
+   '<small>底稿决定内容，HTML 模板决定样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
    (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span></div><small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
     (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
+  $('itLayout').onchange=e=>layout=Number(e.target.value)
   $('itRedo').onclick=()=>launch(true)
+  $('itReset').onclick=()=>launch(true,true)
+  $('itStop').onclick=async()=>{
+   if(!confirm('停止生成和排队，保留已有简历？已发出的模型请求可能仍会消耗额度，结果将丢弃。'))return
+   try{await sync('Stop')}catch(e){warn(e)}
+  }
+  $('itClear').onclick=async()=>{
+   if(!confirm('立即删除本轮 '+count+' 个岗位的 '+total+' 份简历、PDF 和打招呼消息，含已审核版本。对应生成任务也会停止。\n岗位、原始资料和其他轮次保留。删除后无法撤销，确认删除？'))return
+   try{await sync('Clear',{expected:config.group});phase='';query='';list();$('itNotice').textContent='已删除 '+total+' 版，岗位已回到待生成。'}catch(e){warn(e)}
+  }
   $('itUpload').onclick=()=>$('itFile').click()
   $('itFile').onchange=e=>upload(e.target.files[0]).catch(warn)
   filterList()
@@ -657,17 +698,19 @@ const intentUI=(()=>{
   if(token!==seq||!visible())return
   shell()
   const x=r.snapshot,row=rows.find(t=>t.job===job)
-  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b></div><select id="itVersion" aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select><button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove" class="main">审核通过</button>'+closeButton
+  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b></div><select id="itVersion" aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove" class="main">审核通过</button>'+closeButton
   $('itBack').onclick=open
   $('itVersion').onchange=e=>review(job,e.target.value).catch(warn)
-  $('itEditable').onclick=async()=>{
+  if($('itHTML'))$('itHTML').onclick=()=>exportFile(true)
+  $('itEditable').onclick=()=>exportFile(false)
+  async function exportFile(html){
    try{
-    const data=await request('Read',{job,version,editable:true})
+    const data=await request('Read',{job,version,html,editable:!html})
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.content),c=>c.charCodeAt(0))]))
     a.download=x.company+'-'+x.title+'-V'+v+'.'+data.ext
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-    $('itNotice').textContent=data.ext==='docx'?'已按原 DOCX 段落导出，请核对样式、批注和文档属性。':'已导出 TXT。仅能逐段对应的 DOCX 可沿用原版式。'
+    $('itNotice').textContent=html?'已下载带本版内容和样式的 HTML。':data.ext==='docx'?'已按原 DOCX 段落导出，请核对样式、批注和文档属性。':'已导出 TXT。仅能逐段对应的 DOCX 可沿用原版式。'
    }catch(e){warn(e)}
   }
   $('itPDF').onclick=async()=>{
@@ -682,7 +725,7 @@ const intentUI=(()=>{
    try{await sync('Approve',{job,version});open()}catch(e){warn(e)}
   }
   $('itBody').innerHTML='<div class="itGrid"><div class="itLeft"><h3>原始 JD</h3><pre style="max-height:32vh;overflow:auto">'+esc(x.jd)+'</pre>'+
-   (r.feedback.source?'<details open class="itDiff"><summary>底稿对比 · '+r.changes.length+' 段变动</summary><small>'+esc(r.feedback.name)+'</small>'+
+   (r.feedback.source?'<details class="itDiff"><summary>底稿对比 · '+r.changes.length+' 段变动</summary><small>'+esc(r.feedback.name)+'</small>'+
    (r.feedback.prompt?'<pre>本轮约束 · '+esc(r.feedback.prompt)+'</pre>':'')+
    r.changes.map(c=>'<button data-diff="'+c.part+'">定位第 '+(c.part+1)+' 段</button><pre class="before">原稿\n'+esc(c.before)+'</pre><pre class="after">本版\n'+esc(c.after)+'</pre>').join('')+
    (r.diff.length?'<details><summary>查看源文件文本差异</summary><pre>'+esc(r.diff.join('\n'))+'</pre></details>':'')+'</details>':'<small>历史版本没有底稿快照，重新生成后可对比。</small>')+
@@ -690,7 +733,7 @@ const intentUI=(()=>{
    '<textarea id="itNote" maxlength="1600" rows="3" placeholder="例如：精简到两行，保留测试方法和原始数字"></textarea><button class="main" id="itRevise">只修改这一段</button></div>'+
    '<h3>打招呼消息</h3><textarea id="itGreeting" rows="4" readonly>'+esc(r.greeting)+'</textarea><button id="itCopy">复制消息</button>'+
    (r.feedback.note?'<p>本版修改意见 · '+esc(r.feedback.note)+'</p>':'')+'</div>'+
-   '<div class="itRight"><div class="pbar" style="margin-bottom:12px"><b>简历 PDF · '+r.images.length+' 页</b><small>'+esc(r.model)+' · 请核实经历与数字</small></div>'+
+   '<div class="itRight"><div class="pbar" style="margin-bottom:12px"><b>简历 PDF · '+r.images.length+' 页</b><small>'+esc(r.feedback.layout?.name||'基础文字版')+' · '+esc(r.model)+' · 请核实经历与数字</small></div>'+
    r.images.map((img,page)=>'<div class="itSheet"><img alt="简历 PDF 第 '+(page+1)+' 页" src="data:image/png;base64,'+img+'">'+r.regions.filter(t=>t[1]===page).map(([i,_,a,b])=>'<button data-part="'+i+'" aria-label="选中第 '+(i+1)+' 段" style="top:'+a/8.42+'%;height:'+(b-a)/8.42+'%"></button>').join('')+'</div>').join('')+'</div></div>'
   function selectPart(i){
    $('itPart').value=i;$('itOriginal').textContent=r.blocks[i]
@@ -704,6 +747,7 @@ const intentUI=(()=>{
   $('itPart').onchange=e=>selectPart(e.target.value)
   box.querySelectorAll('[data-part]').forEach(el=>el.onclick=()=>{selectPart(el.dataset.part);$('itNote').focus()})
   selectPart(r.feedback.part??Math.min(1,r.blocks.length-1))
+  if(r.feedback.part==null)box.querySelectorAll('[data-part]').forEach(el=>el.classList.remove('picked'))
   $('itCopy').onclick=async e=>{
    try{await navigator.clipboard.writeText(r.greeting);e.target.textContent='已复制'}catch{$('itGreeting').select()}
   }

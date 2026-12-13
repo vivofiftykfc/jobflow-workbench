@@ -11,6 +11,7 @@ from contextlib import closing
 
 import portfolio
 import model_router
+import resume_layout
 
 CODEX_ONLY = False
 _lock = threading.Lock()
@@ -28,6 +29,8 @@ def init(db):
     CREATE TABLE IF NOT EXISTS intent_versions(
         id INTEGER PRIMARY KEY, job TEXT, stamp TEXT, snapshot TEXT, blocks TEXT,
         greeting TEXT, pdf BLOB, regions TEXT, feedback TEXT, model TEXT);
+    CREATE TABLE IF NOT EXISTS intent_sequence(id INTEGER PRIMARY KEY, last INTEGER);
+    INSERT OR IGNORE INTO intent_sequence SELECT 1,coalesce(max(id),0) FROM intent_versions;
     CREATE INDEX IF NOT EXISTS intent_history ON intent_versions(job,id);
     """)
 
@@ -137,6 +140,8 @@ def generate(db,x,request):
     payload.update(用户约束=request.get('prompt',''))
     if request.get('provider') and request['provider']!=('codex' if CODEX_ONLY else model_router.config(db)['provider']):
         raise ValueError('请重新确认生成服务，任务已停止。')
+    if request.get('layout'):
+        payload.update(版式说明='保留原有分节、项目名和职责行，经历按条拆分。突出与岗位直接相关的技术、个人贡献和验证方法，不要把岗位要求当成事实。控制在一页。')
     if 'version' in request:
         old = db.execute('SELECT blocks FROM intent_versions WHERE job=? AND id=?',
                          (x['id'],request['version'])).fetchone()
@@ -180,7 +185,10 @@ def generate(db,x,request):
         focus='想和您聊聊岗位中涉及的'+'、'.join(common[:2])+'工作。' if common else ''
         greeting='您好，我想应聘贵司的'+x['title']+'。'+focus+'方便发一份简历给您看看吗？'
     with _pdf_lock:
-        pdf,regions=pdf_document(blocks)
+        if request.get('layout'):
+            pdf,regions=resume_layout.render(blocks,request['layout'])
+        else:
+            pdf,regions=pdf_document(blocks)
     return blocks,greeting,pdf,regions,model
 
 
@@ -189,6 +197,8 @@ def worker(path):
         db.row_factory=sqlite3.Row
         while True:
             with _lock,db:
+                if _workers.get(path) is not threading.current_thread():
+                    return
                 row=db.execute("SELECT * FROM intent_jobs WHERE active AND status='等待生成' ORDER BY rowid LIMIT 1").fetchone()
                 if not row:
                     _workers.pop(path,None)
@@ -199,9 +209,13 @@ def worker(path):
                 request=json.loads(row['request'])
                 blocks,greeting,pdf,regions,model=generate(db,json.loads(row['snapshot']),request)
                 stamp=datetime.datetime.now().isoformat(timespec='seconds')
-                with db:
-                    version=db.execute("""INSERT INTO intent_versions(job,stamp,snapshot,blocks,greeting,pdf,regions,feedback,model)
-                        VALUES(?,?,?,?,?,?,?,?,?)""",(key,stamp,row['snapshot'],dumps(blocks),greeting,pdf,dumps(regions),dumps(request),model)).lastrowid
+                with _lock,db:
+                    if not db.execute("SELECT 1 FROM intent_jobs WHERE job=? AND status='生成中' AND request=?",
+                                      (key,row['request'])).fetchone():
+                        continue
+                    db.execute("UPDATE intent_sequence SET last=max(last,(SELECT coalesce(max(id),0) FROM intent_versions))+1 WHERE id=1")
+                    version=db.execute("""INSERT INTO intent_versions(id,job,stamp,snapshot,blocks,greeting,pdf,regions,feedback,model)
+                        VALUES((SELECT last FROM intent_sequence WHERE id=1),?,?,?,?,?,?,?,?,?)""",(key,stamp,row['snapshot'],dumps(blocks),greeting,pdf,dumps(regions),dumps(request),model)).lastrowid
                     if request.get('replace'):
                         # Insert first so SQLite cannot reuse the outgoing version ID.
                         db.executemany('DELETE FROM intent_versions WHERE job=? AND id=?',
@@ -211,13 +225,14 @@ def worker(path):
                                    (request['prompt'],request['batch']))
                     db.execute("UPDATE intent_jobs SET status='待审核',current=?,request='{}',error='' WHERE job=?",(version,key))
             except Exception as e:
-                hint='请检查模型设置或稍后重试，原版本保留。'
+                hint='请检查模型设置或稍后重试。'+('原版本保留。' if row['current'] else '')
                 if type(e) is ValueError and str(e).startswith(('ChatGPT','模型','缺少','请','该段','底稿','简历')):
                     hint=str(e)
                 if isinstance(e,ImportError):
-                    hint='请安装 PyMuPDF 后重试。'
-                with db:
-                    db.execute("UPDATE intent_jobs SET status='失败',request='{}',error=? WHERE job=?",(hint,key))
+                    hint='请安装 PyMuPDF 和 Playwright 后重试。'
+                with _lock,db:
+                    db.execute("UPDATE intent_jobs SET status='失败',request='{}',error=? WHERE job=? AND status='生成中' AND request=?",
+                               (hint,key,row['request']))
 
 
 def editable(db,info,blocks):
@@ -280,6 +295,11 @@ def action(db,d):
         r=db.execute('SELECT * FROM intent_versions WHERE job=? AND id=?',(key,int(d['version']))).fetchone()
         if not r:
             return dict(problem='该版本已被替换，请刷新清单。')
+        if d.get('html'):
+            layout=json.loads(r['feedback']).get('layout')
+            if not layout:
+                return dict(problem='此版本未使用 HTML 模板。')
+            return dict(content=encode(resume_layout.document(json.loads(r['blocks']),layout).encode('utf8')),ext='html')
         if d.get('editable'):
             return editable(db,json.loads(r['feedback']),json.loads(r['blocks']))
         if d.get('download'):
@@ -303,7 +323,18 @@ def action(db,d):
         group=current_round(db,token)
         if CODEX_ONLY and op in ('intentBatch','intentRedo','intentRevise') and d.get('provider')!='codex':
             return dict(problem='此工作台仅允许 Codex 生成，请刷新页面并确认服务。')
-        if op=='intentAdd':
+        if op in ('intentStop','intentClear'):
+            if op=='intentClear':
+                if not group or d.get('expected')!=group:
+                    return dict(problem='本轮版本已变化，请刷新后重新确认。')
+                for job,ids in group.items():
+                    db.executemany('DELETE FROM intent_versions WHERE job=? AND id=?',[(job,v) for v in ids])
+                    db.execute("UPDATE intent_jobs SET current=0,status='待生成',request='{}',error='' WHERE job=?",(job,))
+            else:
+                db.execute("""UPDATE intent_jobs SET status=CASE WHEN current>0 THEN '待审核' ELSE '待生成' END,
+                           request='{}',error='' WHERE status IN ('等待生成','生成中')""")
+                _workers.pop(path,None)
+        elif op=='intentAdd':
             import preferences
             preferences.init(db)
             db.execute('DELETE FROM held_jobs WHERE job=?',(key,))
@@ -332,6 +363,9 @@ def action(db,d):
                 return dict(problem='提示词最多 2000 字。')
             try:
                 source=prepare(db,base)
+                selected=d.get('layout',portfolio.settings(db).get('resumeLayout'))
+                if selected:
+                    source['layout']=resume_layout.stylesheet(db,int(selected))
             except ValueError as exc:
                 return dict(problem=str(exc))
             if CODEX_ONLY:
@@ -341,8 +375,15 @@ def action(db,d):
             if not redo:
                 token=uuid.uuid4().hex
 
+            if redo and d.get('deleteFirst') is True:
+                # Keep the exact target list. Do not include other ungenerated jobs.
+                token=uuid.uuid4().hex
+                for job,ids in jobs.items():
+                    db.executemany('DELETE FROM intent_versions WHERE job=? AND id=?',[(job,v) for v in ids])
+                    db.execute('UPDATE intent_jobs SET current=0 WHERE job=?',(job,))
+                    jobs[job]=[]
             for job,ids in jobs.items():
-                req=dict(**source,provider=d.get('provider'),prompt=prompt,batch=token,replace=ids)
+                req=dict(**source,task=uuid.uuid4().hex,provider=d.get('provider'),prompt=prompt,batch=token,replace=ids)
                 db.execute("UPDATE intent_jobs SET status='等待生成',error='',request=? WHERE job=?",
                            (dumps(req),job))
         elif op in ('intentRemove','intentRevise','intentApprove'):
@@ -365,7 +406,7 @@ def action(db,d):
                     raise ValueError()
                 details=json.loads(record[2])
                 details.pop('replace',None)
-                details.update(version=v,part=i,note=note,provider=d.get('provider'))
+                details.update(task=uuid.uuid4().hex,version=v,part=i,note=note,provider=d.get('provider'))
                 db.execute("""UPDATE intent_jobs SET status='等待生成',snapshot=?,request=?,error='' WHERE job=?""",
                            (record[0],dumps(details),key))
         db.commit()
@@ -378,7 +419,8 @@ def action(db,d):
             cfg=dict(provider='codex',model='Codex · 仅此服务')
         bases=[dict(id=r[0],name=r[1]) for r in db.execute(
             "SELECT id,name FROM evidence WHERE confirmed=1 AND kind='原始简历' ORDER BY id DESC")]
-        return dict(locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
+        return dict(templates=resume_layout.templates(db),layout=portfolio.settings(db).get('resumeLayout'),
+                    locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
                     group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(job=r['job'],status=r['status'],error=r['error'],version=r['current'],
                                **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})
                           for r in db.execute('SELECT * FROM intent_jobs WHERE active ORDER BY rowid')])

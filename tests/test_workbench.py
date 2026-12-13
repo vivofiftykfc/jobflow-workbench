@@ -122,6 +122,64 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse(save('ollama','')['hasToken'])
 
 
+    def test_stop_and_clear_round(self):
+        import threading
+        import intent
+        db=self.db
+        path=db.execute('PRAGMA database_list').fetchone()[2]
+        def call(op,**kw):return intent.action(db,dict(op='intent'+op,**kw))
+        db.execute("INSERT INTO evidence(id,kind,name,notes,confirmed) VALUES(1,'原始简历','样例',?,1)",('示例同学\n\n开发测试系统。',))
+        db.commit()
+        def add(job):
+            call('Add',job=job,item=dict(title='测试',company='示例',jd='Python 自动化测试'))
+        def wait():
+            thread=intent._workers.get(path)
+            if thread:thread.join(10)
+            return call('List')
+        entered=threading.Event()
+        release=threading.Event()
+        def fake(*a):
+            entered.set()
+            release.wait(6)
+            return ['示例','测试'],'测试',b'%PDF',[],'sample'
+        with patch.object(intent,'generate',side_effect=fake):
+            add('a')
+            add('b')
+            call('Batch',base=1)
+            assert entered.wait(3)
+            thread=intent._workers[path]
+            call('Stop')
+            release.set()
+            thread.join(10)
+            assert not call('List')['group']
+            call('Batch',base=1)
+            group=wait()['group']
+            assert len(group)==2
+            add('c')
+            release.clear()
+            entered.clear()
+            call('Redo',deleteFirst=True,expected=group,base=1)
+            assert entered.wait(3)
+            assert not db.execute('select 1 from intent_versions').fetchone()
+            release.set()
+            data=wait()
+            assert set(data['group'])=={'a','b'} and data['group']!=group
+            assert data['rows'][-1]['status']=='待生成'
+            assert 'problem' in call('Clear',expected=group)
+            assert not call('Clear',expected=data['group'])['group']
+            assert not db.execute('select 1 from intent_versions').fetchone()
+
+    def test_html_layout(self):
+        import resume_layout
+        raw=b'<style>.project {color:navy}</style><script>window.bad()</script><p>old text</p>'
+        self.db.execute("INSERT INTO evidence(id,kind,name,filename,raw) VALUES(1,'原始简历','sample','sample.html',?)",(raw,))
+        layout=resume_layout.stylesheet(self.db,1)
+        html=resume_layout.document(['Sample','项目经历','Demo\n<example>'],layout)
+        self.assertIn('color:navy',html)
+        self.assertIn('&lt;example&gt;',html)
+        self.assertNotIn('window.bad',html)
+        self.assertNotIn('old text',html)
+
     def test_resume_round(self):
         import intent
         import json

@@ -210,6 +210,7 @@ def action(db,data):
         start=data.get('start','')
         cfg['start']=dt.date.fromisoformat(start).isoformat() if start else ''
         cfg['degree']=data.get('degree','')
+        cfg['resumeLayout']=settings(db).get('resumeLayout')
         if cfg['degree'] not in LEVELS:raise ValueError()
         db.execute('INSERT OR REPLACE INTO fit_settings VALUES(1,?)',(json.dumps(cfg),))
     elif op=='add':
