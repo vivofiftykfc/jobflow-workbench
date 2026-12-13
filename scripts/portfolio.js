@@ -4,6 +4,25 @@ document.body.append(portfolioBox)
 const portfolioStyle=document.createElement('style')
 portfolioStyle.textContent='#portfolio{border:1px solid #c8d9d2;border-radius:9px;color:#183730;width:min(920px,94vw);max-width:94vw;max-height:90vh;padding:0;line-height:1.65;font-size:15px}#portfolio::backdrop{background:#0c211e55}#portfolio .phd,#portfolio .ptabs,.pbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}#portfolio .phd{justify-content:space-between;padding:16px 24px 8px}#portfolio h2{font-size:20px;margin:0}#portfolio .ptabs{border-bottom:1px solid #dce7e2;padding:0 20px;position:sticky;top:0;background:white;z-index:3}#portfolio .ptabs button{border:none;background:white;border-radius:0;padding:12px;border-bottom:3px solid transparent}#portfolio .ptabs .pon{border-color:#126550;color:#126550;font-weight:600}#pbody{padding:20px 24px 28px;overflow-wrap:anywhere}#pbody textarea,#pbody input:not([type=checkbox]),#pbody select{display:block;width:100%;box-sizing:border-box;margin:4px 0 12px;border:1px solid #bfcfc9;padding:9px;font:inherit;border-radius:5px}#pbody input[type=checkbox]{display:inline;width:auto}#pbody label{display:block}#portfolio h3,.fitBlock h3{font-size:16px;margin:16px 0 8px;padding:0;border:none}#portfolio small,.fitBlock small{font-size:13px;display:block;color:#5a716a}#portfolio .pentry{padding:12px 0;border-bottom:1px solid #e0e9e4}#portfolio pre,.fitBlock pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:32vh;overflow:auto}#portfolio .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 18px}#portfolio button,.fitBlock button{white-space:normal}#portfolio .pentry button{padding:5px 10px}.fitBlock{margin:15px 0;padding:15px 18px;border-left:3px solid #4d8777;background:#f3f8f6;overflow-wrap:anywhere}.fitBlock p,#portfolio p{margin:7px 0}.fitBlock summary{cursor:pointer}.fitBlock .pwarn,#portfolio .pwarn{color:#994514}.fitBlock .pbar{justify-content:space-between}.pmark{color:#16644f;font-weight:600}#pbody .stickySave{position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #dae6e1}#pprint{display:none}@media print{body.printPortfolio>*:not(#pprint){display:none!important}body.printPortfolio{display:block!important;overflow:visible!important;height:auto!important}body.printPortfolio #pprint{display:block!important;white-space:pre-wrap;font:11pt/1.55 sans-serif;overflow-wrap:anywhere;color:#111}}'
 document.head.append(portfolioStyle)
+function readinessRisk(job,fit,profile){
+ const unknown=reason=>({label:'待核',tone:'',reason})
+ if(!profile?.reviewed||!profile.practice?.length)return unknown('个人资料中还没有可核对的实践记录。')
+ if(job.titleOnly||!fit?.count||fit.label==='需核对 JD'||fit.rank===-1&&!fit.issues?.length)
+  return unknown('岗位正文或主要技术要求不足，暂不判断。')
+ const clauses=(job.jd||'').split(/[。；\n]/).filter(t=>!(/加分|优先|preferred|nice to have/i.test(t)))
+ const hard=clauses.some(t=>/独立(?:完成|承担|负责|开发|设计)|精通|深入(?:理解|掌握)|生产环境经验|丰富的.{0,8}经验|底层原理|expertise in/i.test(t))
+ const hit=fit.hit.length,thin=fit.thin.length,n=fit.count
+ if(!hit&&!thin&&n<2)return unknown('只有一项要求，尚无对应材料，请先核对实际经验。')
+ const coverage=(hit+thin*.4)/n
+ const high=coverage<.4&&(n>=3||hard||!hit)
+ const low=coverage>=.75&&hit/n>=.6&&!hard
+ const label=high?'高':low?'低':'中'
+ const reason=['主要技术要求 '+n+' 项，已有实践 '+hit+' 项，只有文字提及 '+thin+' 项。',
+  hard?'岗位涉及独立交付或深入掌握，请核实熟练度。':'',
+  fit.gap.length?'优先核对 '+fit.gap.slice(0,4).join('、')+'。':'',
+  '根据已确认资料估计上手难度。缺少材料不代表不会。'].join('')
+ return {label,tone:high?'high':low?'low':'mid',reason}
+}
 const jobRank=(()=>{
  const esc=safeText,heads=['全部方向','全部筛选','全部企业']
  const choices=heads.map(()=>new Set()),items=new Map()
@@ -50,6 +69,8 @@ const jobRank=(()=>{
    const mismatch=x.days&&x.days_header&&x.days!==x.days_header
    const factors=[],tags=new Set([f.label,n?'已披露日薪':'日薪待核',days?'每周 '+days+' 天':'出勤待核'])
    const firms=[x.company||'企业待核']
+   const readiness=readinessRisk(x,f,D.portfolio)
+   tags.add('胜任风险 · '+readiness.label)
    if(f.monthly)tags.add('已披露月薪')
    const delay=D.preferences?.predictions?.[x.id]?.rate
    if(delay!=null)tags.add('暂缓倾向 · '+(delay>=50?'较高':delay>=25?'中等':'较低'))
@@ -90,7 +111,7 @@ const jobRank=(()=>{
    const cap=f.issues?.length?39:mismatch?59:known<45?59:100
    const score=Math.min(raw,cap),stars=Math.min(5,1+Math.floor(score/20))
    tags.add(stars+' 星')
-   items.set(x.id,{sector,score,stars,known,factors,cap,raw,issues:f.issues||[],sets:[[t],[...tags].filter(Boolean),[...new Set(firms)]]})
+   items.set(x.id,{readiness,sector,score,stars,known,factors,cap,raw,issues:f.issues||[],sets:[[t],[...tags].filter(Boolean),[...new Set(firms)]]})
   }
  }
  function matches(x,except=-1){
@@ -167,7 +188,7 @@ const jobRank=(()=>{
   return y.stars-x.stars||y.score-x.score||y.known-x.known||pay(b)-pay(a)
  }
  const buttons=()=>heads.map((h,i)=>'<button id="facet'+i+'" class="facetButton" aria-label="'+h+'" onclick="jobRank.open('+i+')">'+h+'</button>').join('')
- return {prepare,buttons,open,matches,compare,rating,detail,rate,topic,clear:()=>choices.forEach(s=>s.clear())}
+ return {readiness:id=>items.get(id)?.readiness,prepare,buttons,open,matches,compare,rating,detail,rate,topic,clear:()=>choices.forEach(s=>s.clear())}
 })()
 
 const portfolioUI=(()=>{
@@ -381,7 +402,9 @@ const portfolioUI=(()=>{
  function block(id){
    const f=fit(id)
    if(!f)return ''
+   const ability=jobRank.readiness(id)
    return '<div class="fitBlock"><details><summary><b>个人匹配　</b>'+tag(id)+'</summary>'+button('我的资料','open()')+
+    (ability?'<p><b>胜任风险 · '+ability.label+'</b>　'+esc(ability.reason)+'</p>':'')+
     (!D.portfolio.reviewed?'<p>请先核对一份资料。未提供的技能不作为能力不足处理。</p>':'<p>有实践依据 · '+join(f.hit)+'</p><p>只提到过 · '+join(f.thin)+'</p><p>尚无材料 · '+join(f.gap)+'</p>')+
     (f.bonus.length?'<small>加分线索 · '+join(f.bonus)+'</small>':'')+
     f.issues.map(t=>'<p class="pwarn">'+esc(t)+'</p>').join('')+
@@ -798,6 +821,7 @@ const preferenceUI=(()=>{
  .jobMeta .riskPair{display:inline-flex;gap:5px;flex-wrap:wrap}
  .jobMeta .risk.delay{color:#4d5185;background:#f4f4fc;border-color:#d8d8ee}
  .jobMeta .risk{color:#556964;border:1px solid #cddbd7;background:#f5f8f7;font-size:12px;padding:3px 6px;border-radius:5px}
+ .jobMeta .risk.low{color:#214e9a;background:#eff5ff;border-color:#b6cef5}
  .jobMeta .risk.high{color:#913c2c;background:#fff0ea;border-color:#eab5a3}
  .jobMeta .risk.mid{color:#775413;background:#fff9e8;border-color:#e6d6ab}
  `
@@ -816,7 +840,8 @@ const preferenceUI=(()=>{
   const rate=valid?Math.min(1,Math.max(0,Number(h.rate)/100)):0
   const tone=valid?'color:rgb('+Math.round(25+150*rate)+',54,'+Math.round(172-132*rate)+');background:rgb('+Math.round(232+23*rate)+',240,'+Math.round(255-23*rate)+');border-color:currentColor':'color:#606c72;background:#f3f5f6;border-color:#dce1e3'
   const hint=valid?h.label+' · 同类 '+h.examples+' 条中暂缓 '+h.held+' 条，整体暂缓 '+D.preferences.delay.baseline+'%，小样本向整体比例调整':'同类已处理岗位不足 3 条'
-  return '<span class="riskPair"><span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span><span class="risk delay" style="'+tone+'" title="'+esc(hint)+'">暂缓 '+(valid?h.rate+'%':'待学')+'</span></span>'
+  const a=jobRank.readiness(id)||{label:'待核',tone:'',reason:'请先核对岗位要求和个人资料。'}
+  return '<span class="riskPair"><span class="risk ability '+a.tone+'" title="'+esc(a.reason)+'">胜任风险 · '+a.label+'</span><span class="risk '+(level==='高'?'high':level==='中'?'mid':'')+'" title="'+esc(title)+'">排除风险 · '+level+'</span><span class="risk delay" style="'+tone+'" title="'+esc(hint)+'">暂缓 '+(valid?h.rate+'%':'待学')+'</span></span>'
  }
  function compareDelay(a,b){
   const vals=D.preferences?.predictions||{}
