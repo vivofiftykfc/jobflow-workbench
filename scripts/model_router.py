@@ -44,9 +44,19 @@ def settings(db,data):
             if db.execute("SELECT 1 FROM intent_jobs WHERE active AND status IN ('等待生成','生成中')").fetchone():
                 return dict(problem='请等当前批次结束再切换模型。')
         new={k:str(data.get(k,'')).strip()[:500] for k in ('provider','model','endpoint')}
-        if new['provider'] not in ('local','api','ollama'):
+        if new['provider'] not in ('local','api','ollama','codex','openai'):
             raise ValueError()
-        if new['provider']=='ollama':
+        if new['provider'] in ('codex','openai'):
+            import job_search
+            if data.get('consent') is not True:
+                return dict(problem='请确认将本次生成所需材料发送给 OpenAI。')
+            if new['provider']=='codex' and not job_search.login():
+                return dict(problem='请先执行 codex login，选择 ChatGPT 登录。')
+            if new['provider']=='openai' and not job_search.api_key(db):
+                return dict(problem='请先在岗位搜索配置 OpenAI API 密钥，或设置 OPENAI_API_KEY。')
+            new['model']='ChatGPT · Codex' if new['provider']=='codex' else 'gpt-5-mini'
+            new['endpoint']=''
+        elif new['provider']=='ollama':
             new['endpoint']=''
         else:
             if not new['model']:
@@ -60,7 +70,7 @@ def settings(db,data):
         key=identity(db,new)
         if key!=identity(db,cfg):
             _tokens.pop(identity(db,cfg),None)
-        if data.get('token'):
+        if data.get('token') and new['provider'] in ('local','api'):
             _tokens[key]=str(data['token']).strip()
         if data.get('forget') or new['provider']=='ollama':
             _tokens.pop(key,None)
@@ -81,6 +91,13 @@ def settings(db,data):
 
 def complete(db,prompt,fields,brief=False):
     cfg=config(db)
+    if cfg['provider'] in ('codex','openai'):
+        import job_search
+        schema=dict(type='object',required=fields,additionalProperties=False,properties={k:dict(type='string') for k in fields})
+        prompt='只根据给定材料生成文本，不使用工具、不联网、不读取任何文件。'+prompt
+        if cfg['provider']=='codex':
+            return cfg['model'],job_search.run_codex(prompt,schema,False)
+        return cfg['model'],job_search.responses(db,prompt,schema,False)
     if cfg['provider']=='ollama':
         available=models()
         if cfg['model']:

@@ -426,13 +426,29 @@ const portfolioUI=(()=>{
  return {meta,brief,applyTip,open,close,refreshBrief,acceptBrief,discardBrief,jump,add,read,useOriginal:()=>useOriginal(),remove,download,block,badge,compose,build,showDraft,exportText,print}
 })()
 const intentUI=(()=>{
- const esc=safeText,box=document.createElement('dialog')
+ const esc=safeText,box=document.createElement('section')
  box.id='intentPage'
- document.body.append(box)
+ const inside=!!$('workspace')
+ if(inside)$('workspace').after(box)
+ else document.querySelector('main').after(box)
  const style=document.createElement('style')
  style.textContent=`
- #intentPage{width:min(1480px,96vw);max-width:96vw;max-height:94vh;height:94vh;box-sizing:border-box;padding:0;border:1px solid #cad8d2;border-radius:9px;color:#19362e;background:#fff}
- #intentPage[open]{display:flex;flex-direction:column}#intentPage::backdrop{background:#102c2859}
+ #intentPage{display:none;color:#19362e;background:white;min-height:0;min-width:0;flex:1;overflow:hidden}
+ body.intentMode #intentPage{display:flex;flex-direction:column}
+ body.intentMode #workspace,body.intentMode #filters,body.intentMode #jobFacets,body.intentMode #progress,body.intentMode #notice,body.intentMode>nav,body.intentMode>main:has(>#list){display:none!important}
+ body.intentMode>main+#intentPage{height:calc(100vh - 85px)}
+ #intentPage .itRow:hover{background:#f6faf8}
+ #intentPage .itRow .itPrimary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+ #intentPage .itRow .itPrimary b{font-size:16px}
+ .itActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ #intentPage .itBar input,#intentPage .itBar select{width:auto;max-width:230px;margin:0;border:1px solid #c4d6cf;border-radius:5px;padding:8px}
+ #intentPage .itActions button{padding:7px 12px}
+ #intentPage .itTag.done{background:#e2f2e9;color:#00543d}
+ #intentPage .itTag.wait{background:#fff3d9;color:#8b550b}
+ #intentPage .itTag.fail{background:#fff0eb;color:#a43a24}
+ #intentPage .itRow .itSub{color:#5b716a;font-size:13px}
+ #intentPage .itRow .itSub summary{cursor:pointer}
+ #intentPage .itRow .itSub pre{font-size:13px;max-height:28vh;overflow:auto}
  #intentPage button{white-space:nowrap}#intentPage h2,#intentPage h3,#intentPage p{margin:0}
  #intentPage .itBar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:15px 20px;border-bottom:1px solid #dce5e0}
  #intentPage small{color:#566e65;font-size:13px;line-height:1.6}
@@ -458,7 +474,7 @@ const intentUI=(()=>{
  @media(max-width:800px){#intentPage .itGrid{display:flex;flex-direction:column;height:auto}#intentPage .itLeft,#intentPage .itRight{overflow:visible;padding:12px}#intentPage .itRight{order:-1}}
  `
  document.head.append(style)
- let rows=[],timer,active='',version=0,seq=0,pendingEdit=false,provider='',model=''
+ let query='',phase='',rows=[],timer,active='',version=0,seq=0,pendingEdit=false,provider='',model=''
  const current=()=>Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):D.jobs[selected]&&{...D.jobs[selected],id:selected}
  const has=id=>rows.some(r=>r.job===String(id))
  const busy=r=>['等待生成','生成中'].includes(r.status)
@@ -475,13 +491,13 @@ const intentUI=(()=>{
  }
  function button(){return '<button onclick="holdUI.add()">暂缓岗位</button><button id="intentToggle"  onclick="intentUI.toggle()">'+(has(selected)?'移出期望投递':'加入期望投递')+'</button>'}
  function entry(){return '<button onclick="intentUI.open()">期望投递<span data-intent-count></span></button><button onclick="holdUI.open()">暂缓岗位 <span id="heldCount"></span></button>'}
- function warn(e){if(box.open)$('itNotice').textContent=e.message;else alert(e.message)}
+ function warn(e){if(visible())$('itNotice').textContent=e.message;else alert(e.message)}
  async function sync(op='List',payload={}){
   clearTimeout(timer)
   const res=await request(op,payload)
   rows=res.rows;provider=res.provider;model=res.model;updateButtons()
-  if(box.open&&!active)list()
-  if(box.open&&active&&$('itNotice')){
+  if(visible()&&!active)list()
+  if(visible()&&active&&$('itNotice')){
    const r=rows.find(r=>r.job===active)
    if(!r){active='';list()}
    else if(busy(r)){pendingEdit=true;$('itNotice').textContent='正在局部修改，关闭页面后仍会继续。'}
@@ -507,24 +523,59 @@ const intentUI=(()=>{
  function shell(){
   box.innerHTML='<div class="itBar" id="itHead"></div><div id="itNotice" role="status"></div><div id="itBody"></div>'
  }
- const closeButton='<button onclick="document.getElementById(&quot;intentPage&quot;).close()">关闭</button>'
+ const closeButton='<button onclick="intentUI.back()">返回岗位</button>'
+ const visible=()=>document.body.classList.contains('intentMode')
+ function nav(){
+  if(!inside)return
+  if(visible()){
+   $('heading').textContent='期望投递'
+   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.id==='itNav'))
+   document.querySelectorAll('#flow button').forEach((b,i)=>{b.classList.toggle('on',i===2);b.setAttribute('aria-pressed',String(i===2))})
+  }
+ }
+ function leave(){
+  if(!visible())return
+  seq++;active='';pendingEdit=false;box.innerHTML=''
+  document.body.classList.remove('intentMode')
+  if(location.hash==='#intent')history.replaceState(null,'',location.pathname+location.search)
+ }
+ function back(){
+  leave()
+  if(inside&&D)go(0)
+ }
  function open(){
-  active='';seq++;shell()
-  if(!box.open)box.showModal()
+  if(inside&&D&&page===3)go(0)
+  if(location.hash!=='#intent')history.pushState(null,'','#intent')
+  document.body.classList.add('intentMode')
+  active='';seq++;shell();nav()
   sync().catch(warn)
+ }
+ window.addEventListener('popstate',()=>{if(location.hash==='#intent')open();else if(visible())back()})
+ function filterList(){
+  for(const el of box.querySelectorAll('[data-row]')){
+   const r=rows[el.dataset.row]
+   el.style.display=(!phase||r.status===phase)&&(r.title+' '+r.company).toLowerCase().includes(query.toLowerCase().trim())?'':'none'
+  }
  }
  function list(){
   const n=rows.filter(r=>!r.version&&!busy(r)).length
   const waiting=rows.filter(busy).length
-  $('itHead').innerHTML='<div class="grow"><h2>期望投递 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待处理 '+waiting+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><button class="main" id="itBatch" '+(!n?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
+  const typing=document.activeElement?.id==='itQuery'
+  $('itHead').innerHTML='<div class="grow"><h2>投递清单 · '+rows.length+'</h2><small>已生成 '+rows.filter(r=>r.version).length+' 份　待生成 '+n+' 份　生成中 '+waiting+' 份　已审核 '+rows.filter(r=>r.status==='已审核').length+' 份</small></div><input id="itQuery" placeholder="搜索公司或岗位" aria-label="搜索期望投递" value="'+esc(query)+'"><select id="itPhase" aria-label="审核进度"><option value="">全部进度</option>'+['待生成','等待生成','生成中','待审核','已审核','失败'].map(t=>'<option>'+t+'</option>').join('')+'</select><button class="main" id="itBatch" '+(!n?'disabled':'')+'>一键生成简历 · '+n+'</button>'+closeButton
+  $('itQuery').oninput=e=>{query=e.target.value;filterList()}
+  if(typing)$('itQuery').focus()
+  $('itPhase').value=phase
+  $('itPhase').onchange=e=>{phase=e.target.value;filterList()}
   $('itBatch').onclick=async e=>{
-   if(provider==='api'&&!confirm('将向已配置的外部 API 发送生成所需的 JD 与简历片段。继续吗？'))return
+   if((query||phase)&&!confirm('将生成全部 '+n+' 份未完成的简历，包括当前筛选之外的岗位。继续吗？'))return
+   if(['api','codex','openai'].includes(provider)&&!confirm('将向所选外部服务 发送生成所需的 JD 与简历片段。继续吗？'))return
    e.target.disabled=true
    try{await sync('Batch')}catch(err){warn(err);list()}
   }
-  $('itBody').innerHTML='<div class="itBar"><small>使用加入时的 JD、默认简历与项目证据。当前服务 · '+esc(({api:'外部 API',local:'本机兼容服务',ollama:'Ollama'})[provider]||'本机')+' / '+esc(model||'自动选择')+'。跳过已有版本，不会发送或投递。</small></div>'+
-   (rows.map((r,i)=>'<div class="itRow"><div class="grow"><b>'+esc(r.company)+' · '+esc(r.title)+'</b><small>'+esc(r.error||'')+'</small></div><span class="itTag">'+esc(r.status)+'</span>'+
-    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+  $('itBody').innerHTML='<div class="itBar"><small>使用加入时的 JD、默认简历与项目证据。当前服务 · '+esc(({codex:'ChatGPT 官方订阅',openai:'OpenAI API',api:'外部 API',local:'本机兼容服务',ollama:'Ollama'})[provider]||'本机')+' / '+esc(model||'自动选择')+'。跳过已有版本，不会发送或投递。</small></div>'+
+   (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span></div><small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
+    (r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+  filterList()
   $('itBody').querySelectorAll('[data-review]').forEach(el=>el.onclick=()=>{const r=rows[el.dataset.review];review(r.job,r.version).catch(warn)})
   $('itBody').querySelectorAll('[data-hold]').forEach(el=>el.onclick=async()=>{
    try{
@@ -539,7 +590,7 @@ const intentUI=(()=>{
   const token=++seq
   active=job;version=Number(v);pendingEdit=false
   const r=await request('Read',{job,version})
-  if(token!==seq||!box.open)return
+  if(token!==seq||!visible())return
   shell()
   const x=r.snapshot,row=rows.find(t=>t.job===job)
   $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b></div><select id="itVersion" aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select><button id="itPDF">下载 PDF</button><button id="itApprove" class="main">审核通过</button>'+closeButton
@@ -576,7 +627,7 @@ const intentUI=(()=>{
   $('itRevise').onclick=async e=>{
    const note=$('itNote').value.trim()
    if(!note)return $('itNote').focus()
-   if(provider==='api'&&!confirm('将向已配置的外部 API 发送 JD、选中段落和修改意见。继续吗？'))return
+   if(['api','codex','openai'].includes(provider)&&!confirm('将向所选外部服务 发送 JD、选中段落和修改意见。继续吗？'))return
    try{
     e.target.disabled=true
     await sync('Revise',{job,version,part:Number($('itPart').value),note})
@@ -585,9 +636,12 @@ const intentUI=(()=>{
   pendingEdit=busy(row)
   $('itNotice').textContent=row.error||(pendingEdit?'正在局部修改，关闭页面后仍会继续。':'')
  }
- box.onclose=()=>{seq++;active='';pendingEdit=false;box.innerHTML=''}
- sync().catch(()=>{})
- return {open,toggle,button,entry,updateButtons,sync}
+ function start(){
+  if(!D)return setTimeout(start,100)
+  if(location.hash==='#intent')open();else sync().catch(()=>{})
+ }
+ setTimeout(start,0)
+ return {open,toggle,button,entry,updateButtons,sync,leave,back,nav}
 })()
 
 
@@ -639,22 +693,36 @@ const preferenceUI=(()=>{
  async function models(){
   let cfg
   try{cfg=await api('modelList')}catch{return alert('模型配置读取失败，请刷新工作台。')}
-  show('模型设置','<p>用于批量定制、局部修改、打招呼消息和个人 AI 精简评价。</p>'+
-   '<label>服务<select id="modelType"><option value="ollama">Ollama · 本机</option><option value="local">其他本机模型 · OpenAI 兼容</option><option value="api">外部 API · OpenAI 兼容</option></select></label>'+
+  const search=await api('jobSearchConfig')
+  show('模型设置','<h3>公开岗位搜索</h3><label>检索服务<select id="searchType"><option value="codex">ChatGPT 官方订阅 · Codex</option><option value="openai">OpenAI API · 单独计费</option></select></label>'+
+   '<small>'+(search.signed?'ChatGPT 已登录 · Codex CLI':'请在终端运行 codex login 并使用 ChatGPT 登录')+'。仅检索公开职位，不上传简历、投递记录或住址。官网直连独立运行。</small>'+
+   '<label id="searchKeyBox">OpenAI API 密钥<input type="password" autocomplete="new-password" id="searchKey" placeholder="'+(search.hasKey?'已配置，留空沿用':'仅在本机服务运行期间保留')+'"></label>'+
+   '<div class="pbar"><button id="searchSave">保存搜索设置</button><span id="searchStatus" role="status"></span></div>'+
+   '<p><a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noreferrer">ChatGPT 用量 ↗</a>　<a href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">API 用量 ↗</a></p>'+
+   '<hr><h3>简历与个人评价</h3><small>批量定制、局部修改、打招呼消息和个人 AI 精简评价。</small>'+
+   '<label>服务<select id="modelType"><option value="ollama">Ollama · 本机</option><option value="codex">ChatGPT 官方订阅 · Codex</option><option value="openai">OpenAI API · 单独计费</option><option value="local">其他本机模型 · OpenAI 兼容</option><option value="api">自定义 API · OpenAI 兼容</option></select></label>'+
    '<label id="localNames">已安装的文本模型<select id="ollamaName"><option value="">自动选择</option>'+[...new Set([...cfg.available,...(cfg.provider==='ollama'&&cfg.model?[cfg.model]:[])])].map(n=>'<option>'+esc(n)+'</option>').join('')+'</select></label>'+
    '<div id="modelCustom"><label>API 基础地址<input id="modelURL" type="url" autocomplete="off"></label><label>模型名称<input id="modelName" autocomplete="off"></label><label>密钥 · 仅本次服务运行期间有效<input id="modelKey" type="password" autocomplete="new-password" placeholder="'+(cfg.hasToken?'已配置，留空保持不变':'本地服务可留空')+'"></label><label><input id="modelForget" type="checkbox">清除已配置密钥</label></div>'+
    '<p id="modelConsent" style="color:#8d420f"><label><input type="checkbox" id="modelAgree">我同意所选外部服务接收生成所需的岗位说明、简历片段、已确认项目证据、反馈或技能标签。内容可能含个人信息。原始附件、位置、聊天与数据库不会发送。</label></p>'+
-   '<small id="modelTip"></small><div class="pbar" style="margin-top:14px"><button id="modelTest">测试已保存的配置</button><button id="modelSave" class="main">保存模型设置</button></div><p id="modelResult" role="status"></p>')
+   '<small id="modelTip"></small><div class="pbar" style="margin-top:14px"><button id="modelTest">测试已保存的配置</button><button id="modelSave" class="main">保存模型设置</button></div><p id="modelResult" role="status"></p><hr><small>其他官方订阅 · 手动打开，不会自动传送资料</small><a href="https://claude.ai/new" target="_blank" rel="noreferrer">Claude ↗</a>　<a href="https://gemini.google.com/app" target="_blank" rel="noreferrer">Gemini ↗</a>')
+  $('searchType').value=search.search
+  $('searchType').onchange=()=>{$('searchKeyBox').hidden=$('searchType').value!=='openai'}
+  $('searchType').onchange()
+  $('searchSave').onclick=async()=>{
+   const r=await api('jobSearchConfig',{search:$('searchType').value,keyText:$('searchKey').value})
+   $('searchStatus').textContent=r.problem||'已保存，下次检索生效'
+   if(!r.problem){$('searchKey').value='';await reload()}
+  }
   const type=$('modelType')
   type.value=cfg.provider
   $('ollamaName').value=cfg.provider==='ollama'?cfg.model:''
   $('modelURL').value=cfg.endpoint
   $('modelName').value=cfg.provider==='ollama'?'':cfg.model
   function display(){
-   const ollama=type.value==='ollama',remote=type.value==='api'
-   $('localNames').hidden=!ollama;$('modelCustom').hidden=ollama;$('modelConsent').hidden=!remote
+   const ollama=type.value==='ollama',remote=['api','codex','openai'].includes(type.value)
+   $('localNames').hidden=!ollama;$('modelCustom').hidden=ollama||['openai','codex'].includes(type.value);$('modelConsent').hidden=!remote
    $('modelURL').placeholder=remote?'https://api.example.invalid/v1':'http://127.0.0.1:1234/v1'
-   $('modelTip').textContent=ollama?'只调用本机已安装模型。':remote?'仅支持 HTTPS。重启工作台后需要重新填写密钥，不会自动切换服务。':'支持 LM Studio、llama.cpp 等本机兼容服务。请自行确认服务仅本机推理。'
+   $('modelTip').textContent=ollama?'只调用本机已安装模型。':remote?'仅在确认后向所选服务发送所需内容。ChatGPT 订阅与 API 分开计费。':'支持 LM Studio、llama.cpp 等本机兼容服务。请自行确认服务仅本机推理。'
   }
   type.onchange=()=>{$('modelURL').value='';$('modelKey').value='';$('modelAgree').checked=false;display()}
   display()

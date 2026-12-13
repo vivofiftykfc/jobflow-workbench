@@ -244,5 +244,5 @@ def action(db,d):
         import model_router
         cfg=model_router.config(db)
         return dict(provider=cfg['provider'],model=cfg['model'],rows=[dict(job=r['job'],status=r['status'],error=r['error'],version=r['current'],
-                               **{k:json.loads(r['snapshot'])[k] for k in ('title','company')})
+                               **{k:json.loads(r['snapshot'])[k] for k in ('title','company','jd')})
                           for r in db.execute('SELECT * FROM intent_jobs WHERE active ORDER BY rowid')])

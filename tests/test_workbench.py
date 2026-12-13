@@ -21,6 +21,29 @@ class WorkbenchTests(unittest.TestCase):
         self.row = dict(company="Example", title="Demo", city="", url="https://example.invalid/jobs/1",
                         jd="负责检查虚构样本并整理统计结果。要求能维护公开数据。")
 
+    def test_official_search_routing(self):
+        import job_search
+        with patch.object(job_search,'login',return_value=True):
+            self.assertEqual(job_search.settings(self.db,dict(search='codex'))['search'],'codex')
+        with patch.object(job_search,'run_codex',return_value={'jobs':[self.row,dict(self.row,url='http://example.invalid/job')]}) as call:
+            result=w.change(self.db,dict(action='publicSearch',query='公开技术实习'))
+            self.assertEqual(result['count'],1)
+            self.assertTrue(call.call_args.args[-1])
+        with patch.object(job_search,'login',return_value=False),patch.object(job_search,'api_key',return_value=''):
+            self.assertIn('problem',job_search.settings(self.db,dict(search='openai')))
+            self.assertIn('problem',job_search.settings(self.db,dict(search='codex')))
+
+    def test_official_model_consent(self):
+        import job_search
+        import model_router
+        d=dict(op='modelSave',provider='codex')
+        with patch.object(job_search,'login',return_value=True),patch.object(model_router,'models',return_value=[]):
+            self.assertIn('problem',model_router.settings(self.db,d))
+            self.assertEqual(model_router.settings(self.db,dict(d,consent=True))['provider'],'codex')
+            with patch.object(job_search,'run_codex',return_value={'check':'ok'}) as call:
+                model_router.complete(self.db,'test',['check'])
+                self.assertFalse(call.call_args.args[-1])
+
     def test_preference_rules_and_restore(self):
         import preferences
         jobs={str(i):dict(self.row,company=f'Example {i}',title='机械设计实习',days=5) for i in range(6)}

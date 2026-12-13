@@ -182,8 +182,30 @@ def refresh(db, kind, slug):
     return count
 
 
+def public_search(db,query):
+    import job_search
+    if not query or len(query)>240:
+        raise ValueError('请简要填写公开招聘检索条件')
+    schema=dict(type='object',additionalProperties=False,required=['jobs'],properties={
+        'jobs':dict(type='array',items=dict(type='object',additionalProperties=False,
+            required=['company','title','city','url','jd'],
+            properties={k:dict(type='string') for k in ('company','title','city','url','jd')}))})
+    results=job_search.search(db,'只返回仍在招的实习岗位，最多十条，jd 保留职责和要求。'+query,schema)
+    count=0
+    for row in results[:10]:
+        try:
+            upsert(db,row,'公开检索')
+            count+=1
+        except ValueError:
+            continue
+    event(db,'','公开检索 · '+str(count)+' 条')
+    return {'count':count}
+
+
 def change(db, data):
     action = data["action"]
+    if action=="publicSearch":
+        return public_search(db,data['query'].strip())
     if action=="portfolio":
         return portfolio.action(db,data)
     if action in ("start","stop","info","chat","metro"):

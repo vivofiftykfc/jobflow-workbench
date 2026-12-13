@@ -20,7 +20,7 @@ dialog::backdrop{background:#10251c55}label{display:block;flex:1}label input,lab
 #progress button[aria-pressed=true]{color:#11654e;border-color:#11654e}
 #progress b{font-size:19px;margin-left:8px}
 </style>
-<header><h1>Jobflow 求职工作台</h1><button onclick="portfolioUI.open()">个人资料</button><button onclick="homeMap()">我的位置</button><button onclick="syncPanel()">实习僧同步</button><button onclick="feeds()">招聘来源</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位</button></header>
+<header><h1>Jobflow 求职工作台</h1><button onclick="portfolioUI.open()">个人资料</button><button onclick="homeMap()">我的位置</button><button onclick="syncPanel()">实习僧同步</button><button onclick="feeds()">招聘来源</button><button onclick="publicSearch()">公开检索</button><button onclick="reload()">刷新数据</button><button class="main" onclick="add()">收录岗位</button></header>
 <div id="progress" role="group" aria-label="投递跟进"></div><div id="jobFacets" class="row" style="padding:10px 3%;flex-wrap:wrap"></div><nav><input id="query" placeholder="公司、职位、城市或关键词" aria-label="搜索"><input type="number" min="0" id="pay" placeholder="最低日薪" aria-label="最低日薪"><input type="number" min="1" max="7" id="days" placeholder="每周最多天" aria-label="最多出勤"><select id="stage" aria-label="阶段"></select><button id="due" onclick="only=!only;draw()">待跟进</button><button id="hiddenTab" onclick="hiddenOnly=!hiddenOnly;draw()">已排除</button><button id="fitSort" onclick="this.classList.toggle('active');draw()">匹配优先</button><span id="count"></span></nav>
 <div id="notice" role="status"></div><main><aside id="list"></aside><article id="detail"></article></main><dialog id="dlg"></dialog><pre id="print"></pre>
 <script>
@@ -28,6 +28,7 @@ const $=id=>document.getElementById(id),e=s=>String(s??'').replace(/[&<>"']/g,c=
 let hiddenOnly=false
 let D,selected='',only=false
 const progressLabels={'已投递':'已投面试','面试':'面试及准备面试','录用':'已拿到 Offer','已进入人才库':'已进入人才库'}
+const submitted=s=>Object.hasOwn(progressLabels,s)||s==='未通过'
 const stageName=s=>progressLabels[s]||s
 const opts=(a,v)=>a.map(s=>'<option value="'+e(s)+'" '+(s===v?'selected':'')+'>'+e(stageName(s))+'</option>').join('')
 $('progress').onclick=ev=>{
@@ -46,7 +47,7 @@ async function api(data){
  return r.json()
 }
 async function reload(){
- try{D=await api();$('stage').innerHTML='<option value="">全部阶段</option>'+opts(D.stages,$('stage').value);draw()}
+ try{D=await api();$('stage').innerHTML='<option value="">全部阶段</option><option value="submitted">已投管理</option>'+opts(D.stages,$('stage').value);draw()}
  catch(err){$('notice').textContent=err.message}
 }
 async function submit(data){
@@ -67,14 +68,14 @@ function draw(){
  if(!$('intentEntry'))$('jobFacets').insertAdjacentHTML('beforeend','<button onclick="preferenceUI.open()">排除偏好</button><button onclick="preferenceUI.models()">模型设置</button><span id="intentEntry">'+intentUI.entry()+'</span>')
  intentUI.updateButtons()
  $('recommendSort').classList.toggle('active',!$('fitSort').classList.contains('active'))
- $('progress').innerHTML=Object.entries(progressLabels).map(([key,label])=>{
+ $('progress').innerHTML='<button value="submitted" aria-pressed="'+($('stage').value==='submitted')+'">已投管理<b>'+D.jobs.filter(x=>!x.hidden&&submitted(x.stage)).length+'</b></button>'+Object.entries(progressLabels).map(([key,label])=>{
    const count=D.jobs.filter(x=>!x.hidden&&x.stage===key).length
    return '<button aria-pressed="'+(!hiddenOnly&&$('stage').value===key)+'" value="'+key+'">'+label+'<b>'+count+'</b></button>'
  }).join('')
  const today=new Date(),date=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-')
  $('hiddenTab').classList.toggle('active',hiddenOnly)
  let rows=D.jobs.filter(x=>x.hidden===hiddenOnly&&(!only||(x.due&&x.due<=date&&!['录用','未通过','暂缓'].includes(x.stage)))&&
- (!$('stage').value||x.stage===$('stage').value)&&(!$('pay').value||x.pay>=+$('pay').value)&&
+ (!$('stage').value||($('stage').value==='submitted'?submitted(x.stage):x.stage===$('stage').value))&&(!$('pay').value||x.pay>=+$('pay').value)&&
  (!$('days').value||(x.days&&x.days<=+$('days').value))&&$('query').value.trim().toLowerCase().split(/\s+/).every(w=>[x.title,x.company,x.city,x.jd].join(' ').toLowerCase().includes(w)))
  jobRank.prepare(D.jobs,rows)
  rows=rows.filter(x=>jobRank.matches(x)).sort(jobRank.compare)
@@ -87,6 +88,9 @@ function draw(){
  $('detail').innerHTML='<h2>'+e(x.company)+' · '+e(x.title)+'</h2><a rel="noreferrer" target="_blank" href="'+e(x.url)+'">原始职位 ↗</a><p>日薪 '+(x.pay??'未知')+'　每周出勤 '+(x.days??'未知')+'　'+e(stageName(x.stage))+e(x.platform?' · 实习僧 '+x.platform:'')+'</p><div class="row"><button class="main" onclick="follow()">更新进度</button><button onclick="add(true)">更新 JD</button><button onclick="version()">新增材料</button><button onclick="toggleHidden()">'+(hiddenOnly?'恢复岗位':'排除该岗位')+'</button>'+(x.hidden?'':intentUI.button())+'</div>'+e(x.autoReason||'')+'<small>岗位编号 '+x.id+' · '+e(x.source)+' · '+e(x.seen)+'</small>'+jobRank.detail(x)+portfolioUI.block(x.id)+'<h3>JD 简介</h3>'+portfolioUI.brief(x)+'<details><summary>展开所有要求</summary><pre>'+e(x.jd)+'</pre></details><h3>跟进</h3>'+e(x.due)+'<pre>'+e(x.note)+'</pre><h3>材料版本</h3>'+
  D.versions.filter(v=>v.job===x.id).map(v=>'<details><summary>'+e(v.stamp)+'</summary><button onclick="version('+v.id+')">编辑并另存</button> <button onclick="printVersion('+v.id+')">打印 / PDF</button><pre>'+e(v.body)+'</pre></details>').join('')+
  '<h3>最近操作</h3>'+D.events.filter(v=>v.job===x.id).map(v=>'<p><small>'+e(v.stamp)+'</small>'+e(v.message)+'</p>').join('')
+}
+function publicSearch(){
+ modal('公开岗位检索','<p>使用模型设置中的 ChatGPT 官方订阅或 OpenAI API，检索并收录最多 10 条公开职位。请只填公开条件，不要填写住址或联系方式。</p><label>岗位、城市或企业<input required maxlength="240" name="query" placeholder="城市、方向及公开要求"></label>',v=>submit({action:'publicSearch',...v}))
 }
 function modal(title,body,save){
  $('dlg').innerHTML='<h2>'+title+'</h2><form>'+body+'<div class="row"><button class="main">保存</button><button type="button" onclick="document.getElementById(\'dlg\').close()">取消</button></div></form>'

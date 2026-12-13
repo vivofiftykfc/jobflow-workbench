@@ -177,6 +177,9 @@ def store_brief(db,body,fingerprint):
 
 def action(db,data):
     op=data['op']
+    if op=='jobSearchConfig':
+        import job_search
+        return job_search.settings(db,data)
     if op.startswith('hold'):
         import preferences
         return preferences.hold(db,data)
