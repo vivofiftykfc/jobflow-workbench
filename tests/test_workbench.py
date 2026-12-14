@@ -463,6 +463,29 @@ class WorkbenchTests(unittest.TestCase):
             self.assertNotIn(saved[-1][1],group['b'])
             self.assertEqual(json.loads(saved[-1][2])['source'][1],'整理公开资料并撰写说明。')
 
+    def test_manual_and_whole_revision(self):
+        import intent, json
+        from unittest.mock import patch
+        key=w.upsert(self.db,self.row)
+        def call(op, **kw):
+            return w.change(self.db,dict(action='portfolio',op='intent'+op,job=key,**kw))
+        self.assertEqual(call('Add',item=self.row)['rows'][0]['url'],self.row['url'])
+        snap=self.db.execute('SELECT snapshot FROM intent_jobs WHERE job=?',(key,)).fetchone()[0]
+        original=['示例姓名','项目开发','接口测试']
+        self.db.execute("INSERT INTO intent_versions(id,job,blocks,feedback,snapshot,greeting) VALUES(1,?,?,?,?,?)",
+                        (key,json.dumps(original),json.dumps(dict(source=original)),snap,'示例问候'))
+        self.db.execute("UPDATE intent_jobs SET current=1,status='已审核' WHERE job=?",(key,))
+        args=dict(version=1,current=1,edits={'1':'手动改稿'})
+        with patch.object(intent,'pdf_document',return_value=(b'%PDF-test',[])):
+            v=call('Manual',**args)['version']
+            self.assertIn('problem',call('Manual',**args))
+            self.assertEqual(self.db.execute("select count(*) from intent_versions").fetchone()[0],2)
+            with patch.object(intent,'ask',return_value=('local',dict(edits='{"1":"项目联调","2":"回归测试"}',greeting='您好'))) as model:
+                blocks,*_=intent.generate(self.db,json.loads(snap),dict(source=original,version=v,whole=True,note='精简全文'))
+                self.assertEqual(blocks,['示例姓名','项目联调','回归测试'])
+                self.assertEqual(model.call_args.args[1]['当前版本可编辑段落']['1'],'手动改稿')
+                self.assertNotIn('0',model.call_args.args[1]['当前版本可编辑段落'])
+
     def test_intent_batch_and_revision(self):
         import intent
         def call(op, **data):
