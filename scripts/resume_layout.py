@@ -75,7 +75,54 @@ def stylesheet(db,key):
     return dict(css=css,name=row[1],id=key)
 
 
-def native(db,key):
+def project_profile(profiles,job):
+    # Title matches take priority over incidental mentions in long descriptions.
+    title=(job.get('title') or '').casefold()
+    jd=(job.get('jd') or '').casefold()
+    def score(profile):
+        terms={term.strip().casefold() for term in profile['terms'] if term.strip()}
+        matches=[t for t in terms if t in title]
+        return max(map(len,matches),default=0),sum(t in jd for t in terms)
+    best=max(profiles,key=score,default=None)
+    if best:
+        length,count=score(best)
+        if length or count>=2:return best
+
+
+def fill_projects(root,profile):
+    import copy
+    articles=root.select('article.project')
+    skills=root.select('.skill-row')
+    other=root.select('ul.honors')
+    if not articles or len(skills)!=len(profile['skills']) or len(other)<2:
+        raise ValueError('项目组合与模板结构不符，请重新核对。')
+    for article in articles[1:]:article.decompose()
+    first=articles[0]
+    for name,role,bullets in profile['projects']:
+        article=copy.deepcopy(first)
+        article.select_one('.title').string=name
+        article.select_one('.role').string=role
+        ul=article.select_one('ul')
+        sample=copy.deepcopy(ul.select_one('li'))
+        ul.clear()
+        for text in bullets:
+            li=copy.deepcopy(sample)
+            li.string=text
+            ul.append(li)
+        first.insert_before(article)
+    first.decompose()
+    for tag,(label,value) in zip(skills,profile['skills']):
+        tag.select_one('.cat').string=label
+        tag.select_one('.items').string=value
+    sample=copy.deepcopy(other[1].select_one('li'))
+    other[1].clear()
+    for text in profile['other']:
+        li=copy.deepcopy(sample)
+        li.string=text
+        other[1].append(li)
+
+
+def native(db,key,profile=None):
     """Extract distinct visible blocks from a local HTML resume, never its scripts."""
     try:
         from bs4 import BeautifulSoup, Comment
@@ -85,6 +132,7 @@ def native(db,key):
     raw=db.execute('SELECT raw FROM evidence WHERE id=?',(key,)).fetchone()[0]
     soup=BeautifulSoup(raw.decode('utf-8-sig','replace'),'html.parser')
     root=soup.body or soup
+    if profile:fill_projects(root,profile)
     for t in root.select('script,style,noscript,template,iframe,object,embed,svg,math,form,head,link,meta,base,[hidden]'):
         t.decompose()
     for node in root.find_all(string=lambda x:isinstance(x,Comment)):

@@ -679,7 +679,7 @@ const intentUI=(()=>{
  @media(max-width:800px){#intentPage .itGrid{display:flex;flex-direction:column;height:auto}#intentPage .itLeft,#intentPage .itRight{overflow:visible;padding:12px}#intentPage .itRight{order:-1}}
  `
  document.head.append(style)
- let config={},instructions=null,chosen=null,layout=null,nativeMode=null,nativeDraft=null
+ let config={},instructions=null,chosen=null,layout=null,nativeMode=null,nativeDraft=null,useProfiles=true
  let query='',phase='',rows=[],timer,active='',version=0,seq=0,pendingEdit=false,provider='',model=''
  const current=()=>Array.isArray(D.jobs)?D.jobs.find(x=>x.id===selected):D.jobs[selected]&&{...D.jobs[selected],id:selected}
  const has=id=>rows.some(r=>r.job===String(id))
@@ -880,7 +880,7 @@ const intentUI=(()=>{
    if((native||redo||external||query||phase)&&!confirm(action+(native?'\n将以所选 HTML 的原文和版式生成。默认移除页眉学号，请核对个人信息、项目和日期。':'')+(external?'\n将向 '+(model||provider)+(native?' 发送 JD、可修改条目、项目标题和提示词。原件及固定页眉留在本机。':' 发送 JD、确认底稿正文、匹配证据和提示词。原始附件留在本机。'):'')+'\n确认继续？'))return
    $('itNotice').textContent=''
    $('itReset').disabled=$('itClear').disabled=$('itBatch').disabled=$('itRedo').disabled=true
-   try{await sync(redo?'Redo':'Batch',{base,prompt:$('itPrompt').value,provider,deleteFirst,native,source:native?nativeDraft:null,layout:Number($('itLayout').value),expected:config.group})}
+   try{await sync(redo?'Redo':'Batch',{base,prompt:$('itPrompt').value,provider,deleteFirst,native,useProfiles,source:native?nativeDraft:null,layout:Number($('itLayout').value),expected:config.group})}
    catch(err){list();warn(err)}
   }
   $('itBatch').onclick=()=>launch(false)
@@ -890,10 +890,12 @@ const intentUI=(()=>{
    '<input hidden type="file" id="itFile" accept=".pdf,.docx,.txt,.md,.tex,.html"><button id="itUpload" '+(waiting?'disabled':'')+'>上传简历源文件</button><button id="itRedo" '+(!count||waiting?'disabled':'')+'>重新生成本轮 · '+count+' 岗</button><button id="itReset" '+(!count||waiting?'disabled':'')+'>先删再生成 · '+count+' 岗</button><button id="itStop" '+(waiting?'':'hidden')+'>停止生成 · '+waiting+'</button><button id="itClear" '+(count?'':'disabled')+'>删除本轮简历 · '+total+' 版</button></div>'+
    '<div class="itActions"><label><input type="checkbox" id="itNative"> 沿用 HTML 原文与版式</label><button id="itPreview">预览并核对原件</button><small>仅调整项目详略、技能和成果的顺序与措辞。默认移除学号，四格联系方式左上角按岗位填写求职方向。</small></div>'+
    '<small>关闭原版模式时，个人资料底稿决定内容，HTML 模板提供样式。重新生成会在成功后替换旧稿，单独删除立即生效。首段保留，请将姓名和联系方式单独成段。'+(config.legacy&&count?' 旧版没有批次编号，重做仅替换清单中的当前版本。':'')+'</small>'+
+   (config.profileNames?.length?'<label><input id="itProfiles" style="width:auto;display:inline" type="checkbox" '+(useProfiles?'checked':'')+'> 按岗位标题与 JD 自动选择项目组合</label><small>'+esc(config.profileNames.join(' · '))+'。未匹配时沿用原稿，手动确认的底稿优先。</small>':'')+
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
    (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+workModeTag(r)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
     posting(r)+(r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-exclude="'+i+'" '+(busy(r)?'disabled':'')+'>转为排除</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+  if($('itProfiles'))$('itProfiles').onchange=e=>useProfiles=e.target.checked
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
   const updateMode=()=>{

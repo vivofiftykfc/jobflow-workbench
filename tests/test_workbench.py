@@ -398,6 +398,24 @@ class WorkbenchTests(unittest.TestCase):
                 intent.generate(db,x,info)
 
 
+    def test_project_profiles(self):
+        import resume_layout as layout
+        from bs4 import BeautifulSoup
+        a=dict(terms=['report','charts'],skills=[['Tools','Example']],projects=[
+            ['Dashboard','Developer',['Built a chart']],['Demo','Tester',['Tested UI']]],other=['Example'])
+        b=dict(terms=['annual report','graphs'])
+        self.assertIs(layout.project_profile([a,b],dict(title='Annual Report',jd='charts')),b)
+        self.assertIs(layout.project_profile([a,b],dict(jd='charts and report')),a)
+        self.assertIsNone(layout.project_profile([a,b],dict(jd='report')))
+        root=BeautifulSoup('<header>Fixed</header><div class="skill-row"><span class="cat"></span><span class="items"></span></div>'
+            '<article class="project"><h3 class="title"></h3><p class="role"></p><ul><li></li></ul></article>'
+            '<ul class="honors"><li>Fixed award</li></ul><ul class="honors"><li></li></ul>','html.parser')
+        layout.fill_projects(root,a)
+        self.assertEqual([e.text for e in root.select('.title')],['Dashboard','Demo'])
+        self.assertEqual(root.header.text,'Fixed')
+        self.assertEqual(root.select_one('ul.honors').text,'Fixed award')
+        self.assertEqual(root.select_one('.items').text,'Example')
+
     def test_native_layout(self):
         import resume_layout as layout
         from bs4 import BeautifulSoup

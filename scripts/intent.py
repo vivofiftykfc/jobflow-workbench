@@ -24,6 +24,8 @@ _pdf_lock = threading.Lock()
 
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS intent_profiles(
+        layout INTEGER, name TEXT, data TEXT, PRIMARY KEY(layout,name));
     CREATE TABLE IF NOT EXISTS intent_options(
         id INTEGER PRIMARY KEY, prompt TEXT, batch TEXT);
     CREATE TABLE IF NOT EXISTS intent_jobs(
@@ -636,6 +638,21 @@ def action(db,d):
             if not redo:
                 token=uuid.uuid4().hex
 
+            variants={}
+            if selected and d.get('native') is True and not d.get('source') and d.get('useProfiles',True):
+                profiles=[dict(json.loads(body),name=name) for name,body in db.execute(
+                    'SELECT name,data FROM intent_profiles WHERE layout=? ORDER BY name',(selected,))]
+                cache={}
+                for key,raw in db.execute("SELECT job,snapshot FROM intent_jobs WHERE active"):
+                    if key not in jobs:continue
+                    profile=resume_layout.project_profile(profiles,json.loads(raw))
+                    if not profile:continue
+                    name=profile['name']
+                    if name not in cache:
+                        style,text=resume_layout.native(db,int(selected),profile)
+                        cache[name]=dict(base=selected,name=style['name']+' · '+name,layout=style,
+                                         source=text,original='\n\n'.join(text),digest=None)
+                    variants[key]=cache[name]
             if redo and d.get('deleteFirst') is True:
                 # Keep the exact target list. Do not include other ungenerated jobs.
                 token=uuid.uuid4().hex
@@ -644,7 +661,7 @@ def action(db,d):
                     db.execute('UPDATE intent_jobs SET current=0 WHERE job=?',(job,))
                     jobs[job]=[]
             for job,ids in jobs.items():
-                req=dict(**source,task=uuid.uuid4().hex,provider=d.get('provider'),prompt=prompt,batch=token,replace=ids)
+                req=dict(**variants.get(job,source),task=uuid.uuid4().hex,provider=d.get('provider'),prompt=prompt,batch=token,replace=ids)
                 db.execute("UPDATE intent_jobs SET status='等待生成',error='',request=? WHERE job=?",
                            (dumps(req),job))
         elif op in ('intentRemove','intentRevise','intentApprove'):
@@ -708,7 +725,8 @@ def action(db,d):
         if not job_catalog and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone():
             sources={j['id']:dict(j) for j in db.execute(
                 "SELECT j.* FROM jobs j JOIN intent_jobs i ON j.id=i.job WHERE i.active")}
-        return dict(parallelism=parallelism(),templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
+        return dict(profileNames=[x[0] for x in db.execute('SELECT name FROM intent_profiles WHERE layout=? ORDER BY name',(LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),))],
+                    parallelism=parallelism(),templateLocked=bool(LOCKED_TEMPLATE),native=bool(LOCKED_TEMPLATE or portfolio.settings(db).get('nativeResume')),templates=resume_layout.templates(db),layout=LOCKED_TEMPLATE or portfolio.settings(db).get('resumeLayout'),
                     locked=CODEX_ONLY,bases=bases,base=portfolio.settings(db).get('base'),prompt=prompt,
                     group=current_round(db,token),legacy=token=='legacy',provider=cfg['provider'],model=cfg['model'],rows=[dict(
                                url=sources.get(r['job'],{}).get('url') or snapshot.get('url',''),
