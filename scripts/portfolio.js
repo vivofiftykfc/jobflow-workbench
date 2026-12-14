@@ -635,7 +635,27 @@ const intentUI=(()=>{
  #itArrange select{width:auto;max-width:155px;margin:0;padding:5px;font-size:13px}
  #itArrange textarea{width:100%;margin:6px 0;line-height:1.6}
  #itArrange .arrSaveBar{position:sticky;bottom:0;background:white;padding:10px 0 3px;justify-content:space-between}
- #intentPage .itTerms{display:flex;gap:15px;flex-wrap:wrap;color:#126551;font-size:14px;margin-top:5px}
+ #intentPage :is(.reviewHeading,.reviewTitle,.reviewTools,.itTerms){display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+ #intentPage .reviewHeading{flex:1 1 475px;gap:16px;flex-wrap:nowrap}
+ #intentPage #itBack{flex:none}
+ #intentPage .reviewSummary{min-width:0;display:grid;gap:6px}
+ #intentPage .reviewTitle{gap:3px 12px}
+ #intentPage .reviewTitle b{font-size:16px;line-height:1.45;overflow-wrap:anywhere}
+ #intentPage .reviewTitle .itPosting{font-size:13px;line-height:1.6;padding:0;border:0;background:transparent}
+ #intentPage .reviewTitle .itPosting:hover{text-decoration:underline}
+ #intentPage .itTerms .workMode{font-size:13px;line-height:1.65}
+ #intentPage .itTerms .itFacts{display:contents}
+ #intentPage .reviewTools{max-width:100%}
+ @media(max-width:1100px){
+  #intentPage .reviewTools{flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px}
+  #intentPage .reviewTools>*{flex:none;white-space:nowrap}
+ }
+ @media(max-width:600px){
+  #intentPage #itHead:has(.reviewHeading){padding:10px 12px;gap:8px}
+  #intentPage .reviewHeading{align-items:start;gap:8px}
+  #intentPage #itBack{padding:4px 6px;font-size:12px}
+  #intentPage .reviewTitle b{font-size:14px}
+ }
  #itNotice{padding:8px 20px;color:#855008;background:#fff8e9;font-size:14px}
  .itSetup input[hidden]{display:none!important}
  .itSetup{padding:16px 20px;background:#f5f9f7;border-bottom:1px solid #dce5e0;display:grid;gap:9px}
@@ -1146,7 +1166,10 @@ const intentUI=(()=>{
   const x=r.snapshot,row=rows.find(t=>t.job===job)
   const order=r.feedback.layout?.order||{}
   const orderInfo=Object.keys(order).map(k=>({projects:'项目经历',skills:'专业技能',awards:'荣誉与成果',other:'其他项目'})[k]||'项目内要点')
-  $('itHead').innerHTML='<button id="itBack">‹ 期望投递</button><div class="grow"><b>'+esc(x.company)+' · '+esc(x.title)+'</b><div class="itTerms">'+posting(row||x)+workModeTag(row||x)+'<span>薪资　'+esc(r.terms?.pay||'待核实')+'</span><span>出勤　'+esc(r.terms?.days||'待核实')+'</span></div></div><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button class="main" id="itDirect">直接编辑</button><button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton
+  $('itHead').innerHTML='<div class="reviewHeading"><button id="itBack">‹ 期望投递</button><div class="reviewSummary">'+
+   '<div class="reviewTitle"><b>'+esc(x.company)+' · '+esc(x.title)+'</b>'+posting(row||x)+'</div>'+
+   '<div class="itTerms">'+workModeTag(row||x)+listingTags(r.terms)+'</div></div></div>'+
+   '<div class="reviewTools"><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button class="main" id="itDirect">直接编辑</button><button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton+'</div>'
   let dirty=()=>false
   const discard=()=>pendingEdit||(!dirty()&&!$('itNote')?.value.trim()&&!$('itWhole')?.value.trim())||confirm('有修改尚未保存，放弃修改并继续吗？')
   $('itBack').onclick=()=>{if(discard())open()}
