@@ -599,6 +599,7 @@ const intentUI=(()=>{
  #intentPage .itFacts .pending{color:#63726f;border-style:dashed;background:transparent}
  .itActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
  #intentPage .itBar input,#intentPage .itBar select{width:auto;max-width:230px;margin:0;border:1px solid #c4d6cf;border-radius:5px;padding:8px}
+ #intentPage [data-applied],#intentPage #itApplied{background:#eaf6ef;color:#08634f;border-color:#9dc9b7}
  #intentPage .itPosting{display:inline-flex;align-items:center;white-space:nowrap;color:#08634f;text-decoration:none;background:white;border:1px solid #9abeb3;border-radius:5px;padding:7px 12px}
  #intentPage .itPosting:hover{background:#e8f5ef}
  #intentPage .itActions button{padding:7px 12px}
@@ -689,6 +690,22 @@ const intentUI=(()=>{
   if(res.problem)throw Error(res.problem)
   return res
  }
+ async function markApplied(row,button){
+  if(busy(row)||!confirm('确认已经投递「'+row.company+' · '+row.title+'」？将移至已投管理，仅记录进度，不会发送简历。'))return
+  const top=$('itBody').scrollTop
+  button.disabled=true
+  try{
+   const result=await request('Applied',{job:row.job,current:row.version})
+   if(!result.applied)throw Error('当前服务未更新，请重启工作台。')
+   if(active===row.job){active='';seq++;shell()}
+   await sync()
+   await reload()
+   if(visible()&&!active){
+    $('itBody').scrollTop=top
+    $('itNotice').textContent='已转入已投管理 · '+row.company+' · '+row.title
+   }
+  }catch(e){warn(e)}finally{button.disabled=false}
+ }
  function posting(row){
   try{
    const u=new URL(row.url)
@@ -744,7 +761,7 @@ const intentUI=(()=>{
    else if(busy(r)){pendingEdit=true;$('itNotice').textContent='正在修改简历，关闭页面后仍会继续。'}
    else if(r.error){pendingEdit=false;$('itNotice').textContent=r.error}
    if($('itArrange'))$('itArrange').inert=!!r&&busy(r)
-   for(const id of ['itDirect','itRewrite'])if($(id))$(id).disabled=!!r&&busy(r)
+   for(const id of ['itDirect','itRewrite','itApplied'])if($(id))$(id).disabled=!!r&&busy(r)
    if(r&&$('itBody')?.querySelector('.itLeft .abilityPanel')){
     const panel=$('itBody').querySelector('.itLeft .abilityPanel')
     const expanded=panel.open
@@ -894,7 +911,7 @@ const intentUI=(()=>{
    '<div id="itSource" hidden></div><label>生成提示词<textarea id="itPrompt" rows="2" maxlength="2000" placeholder="例如，保留项目标题，重点写测试方法和结果，每段不超过三行。">'+esc(instructions??config.prompt)+'</textarea></label>'+
    '<small>生成服务 · '+esc(model||provider)+'　使用加入时的 JD 和已确认的项目证据。提示词随生成保存，局部修改沿用该版约束。不会自动投递。</small></section>'+
    (rows.map((r,i)=>'<div class="itRow" data-row="'+i+'"><div class="grow"><div class="itPrimary"><b>'+esc(r.title)+'</b><span>'+esc(r.company)+'</span>'+listingTags(r.terms)+workModeTag(r)+'</div>'+abilityPanel(r.readiness)+'<small>'+esc(r.error||'')+'</small><details class="itSub"><summary>查看原始 JD</summary><pre>'+esc(r.jd||'暂缺正文')+'</pre></details></div><span class="itTag '+(r.status==='失败'?'fail':r.version?'done':'wait')+'">'+esc(r.status)+'</span><div class="itActions">'+
-    posting(r)+(r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-exclude="'+i+'" '+(busy(r)?'disabled':'')+'>转为排除</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
+    posting(r)+(r.version?'<button data-review="'+i+'">审核简历</button>':'')+'<button data-applied="'+i+'" '+(busy(r)?'disabled':'')+'>转为已投</button><button data-hold="'+i+'" '+(busy(r)?'disabled':'')+'>转为暂缓</button><button data-exclude="'+i+'" '+(busy(r)?'disabled':'')+'>转为排除</button><button data-remove="'+i+'" '+(busy(r)?'disabled':'')+'>恢复到候选</button></div></div>').join('')||'<p style="padding:30px">在岗位详情点击「加入期望投递」，再来这里批量生成。</p>')
   if($('itProfiles'))$('itProfiles').onchange=e=>useProfiles=e.target.checked
   $('itBase').onchange=e=>chosen=Number(e.target.value)
   $('itPrompt').oninput=e=>instructions=e.target.value
@@ -936,6 +953,10 @@ const intentUI=(()=>{
     if(r.problem)throw Error(r.problem)
     await reload();await sync()
    }catch(e){warn(e)}
+  })
+  $('itBody').querySelectorAll('[data-applied]').forEach(el=>{
+   const row=rows[el.dataset.applied]
+   el.onclick=()=>markApplied(row,el)
   })
   $('itBody').querySelectorAll('[data-exclude]').forEach(el=>{
    const row=rows[el.dataset.exclude]
@@ -1171,7 +1192,7 @@ const intentUI=(()=>{
   $('itHead').innerHTML='<div class="reviewHeading"><button id="itBack">‹ 期望投递</button><div class="reviewSummary">'+
    '<div class="reviewTitle"><b>'+esc(x.company)+' · '+esc(x.title)+'</b>'+posting(row||x)+'</div>'+
    '<div class="itTerms">'+workModeTag(row||x)+listingTags(r.terms)+'</div></div></div>'+
-   '<div class="reviewTools"><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button class="main" id="itDirect">直接编辑</button><button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton+'</div>'
+   '<div class="reviewTools"><select id="itVersion"  aria-label="简历版本">'+r.history.map((h,i)=>'<option value="'+h.id+'" '+(h.id===version?'selected':'')+'>V'+(r.history.length-i)+' · '+esc(h.stamp.replace('T',' '))+(row.version===h.id?' 当前':'')+'</option>').join('')+'</select>'+(r.feedback.layout?'<button id="itHTML">下载 HTML</button>':'')+'<button class="main" id="itDirect">直接编辑</button><button id="itEditable">下载可编辑稿</button><button id="itPDF">下载 PDF</button><button id="itApplied">转为已投</button><button id="itApprove">仅审核通过</button><button id="itNext" class="main">通过并审核下一份</button>'+closeButton+'</div>'
   let dirty=()=>false
   const discard=()=>pendingEdit||(!dirty()&&!$('itNote')?.value.trim()&&!$('itWhole')?.value.trim())||confirm('有修改尚未保存，放弃修改并继续吗？')
   $('itBack').onclick=()=>{if(discard())open()}
@@ -1205,7 +1226,7 @@ const intentUI=(()=>{
    if(pendingEdit)return warn(Error('新版生成后再审核。'))
    if(dirty()||$('itWhole').value.trim()||$('itNote').value.trim())return warn(Error('还有未提交的修改，请先保存或清空修改。'))
    const current=version
-   const buttons=[$('itApprove'),$('itNext'),$('itVersion'),$('itBack')]
+   const buttons=[$('itApplied'),$('itApprove'),$('itNext'),$('itVersion'),$('itBack')]
    buttons.forEach(b=>b.disabled=true)
    try{
     await sync('Approve',{job,version:current})
@@ -1218,6 +1239,11 @@ const intentUI=(()=>{
     open()
     $('itNotice').textContent=following.length?'当前搜索范围已审核完，清空搜索可继续。':'当前没有待审核的简历。'
    }catch(e){warn(e)}finally{buttons.forEach(b=>b.disabled=false)}
+  }
+  $('itApplied').disabled=busy(row)
+  $('itApplied').onclick=e=>{
+   if(dirty()||$('itWhole').value.trim()||$('itNote').value.trim())return warn(Error('请先保存或清空尚未提交的修改。'))
+   return markApplied(row,e.currentTarget)
   }
   $('itApprove').onclick=()=>approve(false)
   $('itNext').onclick=()=>approve(true)

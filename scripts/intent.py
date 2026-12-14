@@ -490,12 +490,35 @@ def manual_edit(db,key,d):
     return dict(version=version)
 
 
+def mark_applied(db,d,record=None):
+    key=d['job']
+    with _lock,db:
+        changed=db.execute("""UPDATE intent_jobs SET active=0 WHERE job=? AND active=1
+            AND current=? AND status NOT IN ('等待生成','生成中')""",(key,d.get('current')))
+        if not changed.rowcount:
+            return dict(problem='岗位已移出、版本已变化或正在生成，请刷新后重试。')
+        if record:
+            snapshot=db.execute('SELECT snapshot FROM intent_jobs WHERE job=?',(key,)).fetchone()[0]
+            record(key,json.loads(snapshot))
+        else:
+            job=db.execute('SELECT stage FROM jobs WHERE id=?',(key,)).fetchone()
+            if not job:
+                db.rollback()
+                return dict(problem='找不到原岗位，已保留在期望投递。')
+            if job[0] not in ('已投递','面试','录用','已进入人才库','未通过'):
+                db.execute("UPDATE jobs SET stage='已投递' WHERE id=?",(key,))
+                db.execute("INSERT INTO events(job,stamp,message) VALUES(?,?,?)",
+                           (key,datetime.datetime.now().isoformat(timespec='seconds'),'期望投递 · 已投递'))
+    return dict(applied=True)
+
+
 def action(db,d):
     init(db)
     path=db.execute('PRAGMA database_list').fetchone()[2]
     op,key=d['op'],str(d.get('job',''))
     if op in ('intentManual','intentManualPreview'):
         return manual_edit(db,key,d)
+    if op=='intentApplied':return mark_applied(db,d)
     if op=='intentExclude':
         import preferences
         with _lock, db:

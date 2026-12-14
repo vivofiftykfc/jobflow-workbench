@@ -186,6 +186,26 @@ class WorkbenchTests(unittest.TestCase):
                 with self.subTest(jd=jd):
                     self.assertEqual(portfolio.work_mode(dict(jd=jd)),mode)
 
+    def test_move_intent_to_applied(self):
+        key=w.upsert(self.db,self.row)
+        def call(op,**kw):
+            return w.change(self.db,dict(action='portfolio',job=key,op=op,**kw))
+        call('intentAdd',item=self.row)
+        self.db.execute("UPDATE intent_jobs SET current=1,status='生成中' WHERE job=?",(key,))
+        self.db.execute("INSERT INTO intent_versions(id,job) VALUES(1,?)",(key,))
+        self.assertIn('problem',call('intentApplied',current=1))
+        self.db.execute("UPDATE intent_jobs SET status='已审核'")
+        self.assertIn('problem',call('intentApplied',current=2))
+        self.assertTrue(call('intentApplied',current=1)['applied'])
+        self.assertIn('problem',call('intentApplied',current=1))
+        self.assertFalse(call('intentList')['rows'])
+        self.assertEqual(w.state(self.db)['jobs'][0]['stage'],'已投递')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM intent_versions').fetchone()[0],1)
+        self.db.execute("UPDATE intent_jobs SET active=1")
+        self.db.execute("UPDATE jobs SET stage='面试'")
+        self.assertTrue(call('intentApplied',current=1)['applied'])
+        self.assertEqual(w.state(self.db)['jobs'][0]['stage'],'面试')
+
     def test_exclude_from_intent(self):
         key=w.upsert(self.db,self.row)
         def call(op,**extra):
